@@ -16,8 +16,6 @@ jobs:
         with:
           node-version: "22"
       - run: pip install -r requirements.txt
-      - run: python -m py_compile app.py official_client.py season_editor.py trend_sampler.py scripts/bootstrap_settings.py scripts/init_bridge_secret.py
+      - run: python -m py_compile app.py official_client.py season_editor.py trend_sampler.py cinema_job.py incidents_source.py dye_console.py incidents_console.py initialize_console.py online_notice.py scripts/bootstrap_settings.py scripts/init_bridge_secret.py
       - run: python -m json.tool moderation_terms.json > /dev/null
-      - run: node --check plugins/admin-bridge.js
-      - run: node --check plugins/chat-commands.js
-      - run: node --check static/nodes.js
+      - run: for file in plugins/*.js static/*.js; do node --check "$file"; done

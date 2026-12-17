@@ -85,6 +85,32 @@
         </div>
       </section>
 
+      <section class="panel" aria-labelledby="overview-servers-title">
+        <div class="panel__header">
+          <div><p class="section-kicker">SERVERS</p><h2 id="overview-servers-title">服务器状态</h2><p class="panel__subtitle">主 QWD 统一调度；按服务器统计节点、房间与在线玩家</p></div>
+          <p class="panel__subtitle overview-servers__total" id="overview-servers-total">{% if qwd_servers %}{{ qwd_servers|length }} 台服务器{% endif %}</p>
+        </div>
+        <div class="overview-servers" id="overview-servers">
+          {% for row in qwd_servers %}
+          <article class="overview-server{% if row.healthy == 0 %} overview-server--down{% elif row.healthy < row.nodes %} overview-server--warn{% endif %}" data-host="{{ row.host }}">
+            <div class="overview-server__top">
+              <span class="overview-server__dot" aria-hidden="true"></span>
+              <strong>{{ row.host }}</strong>
+              <span class="overview-server__state">{{ '离线' if row.healthy == 0 else ('降级' if row.healthy < row.nodes else '正常') }}</span>
+            </div>
+            <dl class="overview-server__stats">
+              <div><dt>节点</dt><dd>{{ row.healthy }}/{{ row.nodes }}</dd></div>
+              <div><dt>房间</dt><dd>{{ row.rooms }}</dd></div>
+              <div><dt>玩家</dt><dd>{{ row.players }}</dd></div>
+              <div><dt>容量</dt><dd>{{ row.capacity }}</dd></div>
+            </dl>
+          </article>
+          {% else %}
+          <p class="monitor-empty">暂无节点数据</p>
+          {% endfor %}
+        </div>
+      </section>
+
       <section class="panel overview-recent" aria-labelledby="overview-recent-title">
         <div class="panel__header">
           <div><p class="section-kicker">RECENT PLAYERS</p><h2 id="overview-recent-title">最近玩家</h2></div>

@@ -1,0 +1,57 @@
+{% extends 'base.html' %}
+{% block title %}在线聊天公告{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{{url_for('static',filename='initialize.css',v='210')}}">
+<link rel="stylesheet" href="{{url_for('static',filename='notice-presets-v1.css')}}">
+<script defer src="{{url_for('static',filename='notice-presets-v1.js')}}"></script>
+{% endblock %}
+{% set presets = [
+  ('华为账号绑定', '【温馨提示】游戏已支持华为账号绑定.请点击右上角设置账号完成绑定.以免账号丢失'),
+  ('免费体验', '【系统消息】本游戏免费体验，请勿以任何形式付费，感谢你的支持❤️'),
+  ('维护重启', '【维护公告】服务器将在 30 分钟后重启，预计耗时＜1分钟，断开后重进游戏即可|･ω･｀)')
+] %}
+{% macro editor(label, draft) %}
+  <div class="notice-editor" data-notice-editor>
+    <div class="notice-choices" role="group" aria-label="{{label}}预设" hidden>
+      {% for title, text in presets %}<button type="button" class="button button--outline" data-notice-text="{{text}}" aria-pressed="false">{{title}}</button>{% endfor %}
+    </div>
+    <label>{{label}} · 最多 160 字<textarea rows="4" name="text" required maxlength="160" autocomplete="off" placeholder="点选预设或输入单行正文，可修改后再预览">{{draft.msg[5:] if draft else ''}}</textarea></label>
+    <small aria-live="polite" data-notice-hint>选择预设只会填入正文，发送时会自动加上【管理员】。</small>
+  </div>
+{% endmacro %}
+{% macro fields(action) %}<input type="hidden" name="csrf_token" value="{{csrf_token()}}"><input type="hidden" name="action" value="{{action}}">{% endmacro %}
+{% block content %}
+<div class="page-stack init-panel">
+  <section class="page-intro">
+    <div><p class="eyebrow">实时通知 · 主管理员</p><h1>在线聊天公告</h1><p class="page-intro__description">像指令回复一样，每人单独收到一条带【管理员】前缀的聊天消息。离线不补发。</p></div>
+    <a class="button button--outline" href="{{url_for('online_notice')}}">刷新人数</a>
+  </section>
+  {% if error %}<div class="flash flash--error" role="alert">{{error}}</div>{% elif data %}
+  {% set d=data.draft %}
+  {% if d %}
+    {% set group=d.scope=='all' %}{% set phrase='确认群发' if group else '确认试发' %}
+    <section class="panel init-job">
+      <div class="init-row"><h2>确认{{'全体在线群发' if group else '单人试发'}}</h2><strong>待发送</strong></div>
+      {% if group %}<p>预览时 {{d.count}} 人，当前在线 {{data.online}} 人。以确认时的在线名单为准。</p>{% else %}<p>仅发给 <code>{{d.target}}</code></p>{% endif %}
+      <div class="flash flash--info">{{d.msg}}</div>
+      <p>预览有效至 {{d.expires|date_time}}。消息发送后无法撤回。</p>
+      <form method="post" data-notice-send>{{fields('send')}}<input type="hidden" name="token" value="{{d.token}}"><button class="button button--primary" type="submit" name="confirm" value="{{phrase}}" {% if data.busy %}disabled{% endif %}>{{'确认群发 · 全体在线玩家' if group else '确认试发 · 仅此玩家'}}</button><span role="status" data-notice-stale hidden>正文或收件人已修改，请重新预览后再确认。</span></form>
+      <form method="post">{{fields('cancel')}}<input type="hidden" name="token" value="{{d.token}}"><button class="button button--outline" type="submit">取消预览</button></form>
+    </section>
+  {% endif %}
+  <div class="init-cols">
+    <section class="panel"><div class="init-row"><h2>全体在线玩家</h2><strong>在线 {{data.online}} 人</strong></div>
+      <p>跨地图逐人投递，每个账号只发一次。先预览，不会立即群发。</p>
+      <form method="post">{{fields('preview')}}<input type="hidden" name="scope" value="all">{{editor('公告正文', d)}}<button class="button button--primary" {% if not data.online or data.busy %}disabled{% endif %}>预览全服公告</button></form>
+    </section>
+    <section class="panel"><h2>单人试发</h2><p>先用自己的在线角色核对显示效果，不会触达其他玩家。</p>
+      <form method="post">{{fields('preview')}}<input type="hidden" name="scope" value="test"><label>测试玩家 UUID<input required name="target" maxlength="36" placeholder="输入完整的在线玩家 UUID" value="{{d.target if d else ''}}"></label>{{editor('试发正文', d)}}<button class="button button--outline" {% if not data.online or data.busy %}disabled{% endif %}>预览单人消息</button></form>
+    </section>
+  </div>
+  {% if d %}<p>重新预览会替换上一次草稿。</p>{% endif %}
+  <section class="panel"><h2>最近发送</h2><p>本次插件运行期间最近 10 笔。已投递表示服务端发送成功，不是客户端已读。失败不会自动重发。</p>
+    {% for r in data.history %}<article class="init-record"><div><strong>{{'在线群发' if r.scope=='all' else '单人试发'}} · #{{r.id}}</strong> <time>{{r.at|date_time}} · {{r.actor}}</time><p>目标 {{r.total}} 人 · 已投递 {{r.sent}} · 离线 {{r.offline}} · 失败 {{r.failed}}</p></div></article>{% else %}<p>暂无发送记录。</p>{% endfor %}
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

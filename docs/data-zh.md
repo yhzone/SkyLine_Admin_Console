@@ -20,6 +20,7 @@
 | `chat_commands_checkin.json` | 签到状态，插件自动写回 | 视为空状态 |
 | `motd.json` | 登录前公告 | 客户端无公告 |
 | `build_version.json` | 维护模式开关与提示 | 维护模式页面 503 |
+| `chat_mute.json` | 单人禁言与全服禁言状态，后台与插件自动维护 | 视为无禁言 |
 
 ## 不要提交的文件
 
@@ -33,6 +34,7 @@ data/server/consumable_defs.json
 data/server/quest_defs.json
 data/server/map_defs.json
 data/server/admin_bridge.json   含共享密钥
+data/server/chat_mute.json      运行时禁言状态
 data/server/*.backup*           运行时备份
 ```
 
@@ -66,6 +68,7 @@ sudo scripts/init_data_dir.py --root /opt/xysky/data --admin-state /opt/xysky-ad
 | 插件 | 使用的文件 |
 | --- | --- |
 | `admin-bridge.js` | `admin_bridge.json`（密钥） |
+| `chat-mute.js` | `chat_mute.json`（禁言与全服禁言状态） |
 | `wax-yield.js` | `wax_yield.json` |
 | `behavior-watch.js` | `behavior_rules.json`（可选） |
 | `chat-commands.js` | `chat_commands_checkin.json`、`chat_commands_event.json`、`map_defs.json` |

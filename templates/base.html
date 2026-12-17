@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   <title>{% block title %}管理后台{% endblock %} · Skyline</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='20261207-apple9') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='20261213-navfont') }}">
   {% block extra_head %}{% endblock %}
   <script src="{{ url_for('static', filename='admin.js', v='20261206-admins') }}" defer></script>
 </head>
@@ -18,21 +18,23 @@
 {%- endmacro %}
 {% if session.get('authenticated') %}
 {% set nav = [
-  ('玩家中心', 'players', [('玩家搜索', 'players_list'), ('玩家资料', 'players_profile_entry'), ('身高体型', 'player_height'), ('在线状态', 'players_online'), ('货币与奖励', 'economy'), ('物品/消耗品', 'player_items'), ('Buff/存档', 'player_buffs')]),
+  ('玩家中心', 'players', [('玩家搜索', 'players_list'), ('玩家资料', 'players_profile_entry'), ('身高体型', 'player_height'), ('在线状态', 'players_online'), ('货币与奖励', 'economy'), ('染料发放', 'dyes'), ('账号绑定', 'account_binds'), ('物品/消耗品', 'player_items'), ('Buff/存档', 'player_buffs')]),
   ('任务与活动', 'calendar', [('每日任务', 'tasks_daily'), ('任务进度', 'tasks_progress'), ('季节排期', 'seasons'), ('活动日程', 'tasks_events'), ('活动预览', 'tasks_preview'), ('季节投票', 'season_vote_admin'), ('静态数据', 'tasks_static')]),
   ('社交与审核', 'shield', [('内容审核', 'social'), ('举报处理', 'reports'), ('聊天归档', 'chat_messages'), ('消息审核', 'chat_moderation'), ('行为审核', 'behavior_review'), ('违规/处罚', 'social_infractions'), ('好友关系', 'social_friends')]),
   ('消息中心', 'mail', [('单人消息', 'messages_single'), ('全服邮件', 'messages_broadcast'), ('消息状态', 'messages_status'), ('MOTD 公告', 'motd')]),
-  ('实时通知', 'bell', [('单人 WebSocket 通知', 'notify_single'), ('全服广播', 'notify_broadcast')])
+  ('实时通知', 'bell', [('单人 WebSocket 通知', 'notify_single'), ('全服广播', 'notify_broadcast'), ('在线聊天公告', 'online_notice')]),
+  ('视频', 'activity', [('影院管理', 'cinema_page')])
 ] %}
 {% set crumb_map = [
-  ('/admin/players', '玩家中心'), ('/admin/economy', '玩家中心'),
+  ('/admin/players', '玩家中心'), ('/admin/economy', '玩家中心'), ('/admin/account-binds', '玩家中心'),
   ('/admin/tasks', '任务与活动'), ('/admin/seasons', '任务与活动'), ('/admin/season-vote', '任务与活动'),
   ('/admin/social', '社交与审核'), ('/admin/reports', '社交与审核'), ('/admin/chat-messages', '社交与审核'),
   ('/admin/chat-moderation', '社交与审核'), ('/admin/behavior', '社交与审核'),
+  ('/admin/mutes', '禁言管理'),
   ('/admin/messages', '消息中心'), ('/admin/motd', '消息中心'),
   ('/admin/notify', '实时通知'),
   ('/admin/plugins', '官方插件'), ('/admin/monitor', '服务监控'), ('/admin/nodes', '节点管理'),
-  ('/admin/trends', '趋势报表'), ('/admin/ban-requests', '封禁申请'), ('/admin/admins', '子账号管理')
+  ('/admin/trends', '趋势报表'), ('/admin/ban-requests', '封禁申请'), ('/admin/cinema', '视频'), ('/admin/admins', '子账号管理')
 ] %}
 {% set crumb = namespace(group='') %}
 {% for prefix, label in crumb_map %}{% if not crumb.group and request.path.startswith(prefix) %}{% set crumb.group = label %}{% endif %}{% endfor %}
@@ -56,8 +58,11 @@
       </details>
       {% endif %}
       {% endfor %}
+      {% if 'mute' in allowed_modules %}<a class="primary-nav__link root-link{% if request.endpoint == 'social_mutes' %} is-active{% endif %}" href="{{ url_for('social_mutes') }}">{{ nav_icon('shield') }}<span>禁言管理</span></a>{% endif %}
       {% if 'plugins' in allowed_modules %}<a class="primary-nav__link root-link{% if request.endpoint == 'plugins_page' %} is-active{% endif %}" href="{{ url_for('plugins_page') }}">{{ nav_icon('plugin') }}<span>官方插件</span></a>{% endif %}
+      {% if 'plugins' in allowed_modules %}<a class="primary-nav__link root-link{% if request.endpoint == 'initialize_players' %} is-active{% endif %}" href="{{ url_for('initialize_players') }}">{{ nav_icon('players') }}<span>新玩家初始化</span></a>{% endif %}
       {% if 'monitor' in allowed_modules %}<a class="primary-nav__link root-link{% if request.endpoint in ['monitor_page','monitor_data'] %} is-active{% endif %}" href="{{ url_for('monitor_page') }}">{{ nav_icon('activity') }}<span>服务监控</span></a>{% endif %}
+      {% if 'monitor' in allowed_modules %}<a class="primary-nav__link root-link{% if request.endpoint == 'incidents_page' %} is-active{% endif %}" href="{{ url_for('incidents_page') }}">{{ nav_icon('shield') }}<span>异常历史</span></a>{% endif %}
       {% if 'nodes' in allowed_modules %}<a class="primary-nav__link root-link{% if request.endpoint in ['nodes_page','nodes_data','nodes_merge'] %} is-active{% endif %}" href="{{ url_for('nodes_page') }}">{{ nav_icon('server') }}<span>节点管理</span></a>{% endif %}
       {% if 'trends' in allowed_modules %}<a class="primary-nav__link root-link{% if request.endpoint in ['trends_page','trends_data'] %} is-active{% endif %}" href="{{ url_for('trends_page') }}">{{ nav_icon('chart') }}<span>趋势报表</span></a>{% endif %}
       <a class="primary-nav__link root-link{% if request.endpoint == 'ban_requests_page' %} is-active{% endif %}" href="{{ url_for('ban_requests_page') }}">{{ nav_icon('ban') }}<span>封禁申请</span></a>

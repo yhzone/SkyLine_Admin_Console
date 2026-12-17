@@ -1,0 +1,51 @@
+/* 举报工单卡片：把每条举报分成独立工单，避免明细混在一起 */
+.report-ticket {
+  position: relative;
+  display: grid;
+  gap: 12px;
+  margin: 0 0 14px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  scroll-margin-top: 16px;
+}
+.report-ticket:last-child { margin-bottom: 0; }
+.report-ticket--open { border-left-color: var(--danger-text); }
+.report-ticket--resolved { border-left-color: var(--success-text); }
+.report-ticket--dismissed { border-left-color: var(--faint); }
+
+.report-ticket__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+.report-ticket__identity { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+.report-ticket__id {
+  flex: 0 0 auto;
+  padding: 2px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.report-ticket__identity strong { color: var(--ink); font-size: 14px; }
+.report-ticket__sub { flex-basis: 100%; color: var(--faint); font-size: 11px; word-break: break-all; }
+.report-ticket .moderation-meta { margin: 0; }
+.report-ticket .moderation-card__message { margin: 0; }
+.report-ticket .report-fold { margin: 0; }
+
+.report-queue { display: grid; gap: 0; }
+@media (max-width: 760px) {
+  .report-ticket { padding: 13px 14px; }
+  .report-ticket__identity strong { font-size: 13px; }
+}

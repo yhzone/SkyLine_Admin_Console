@@ -16,12 +16,12 @@
   {% if success %}<div class="flash flash--success" role="status">{{ success }}</div>{% endif %}
 
   <section class="panel vote-form-panel">
-    <div class="panel__header"><div><p class="section-kicker">CAST A VOTE</p><h2>投出你的一票</h2><p class="panel__subtitle">游戏内完整 ID（UUID，形如 2c475e4f-2463-45e1-8f01-4f4ecc2c9125）。</p></div></div>
+    <div class="panel__header"><div><p class="section-kicker">CAST A VOTE</p><h2>投出你的一票</h2><p class="panel__subtitle">游戏内完整 ID（UUID，形如 11111111-2222-3333-4444-555555555555）。</p></div></div>
     <form class="vote-form" method="post" action="{{ url_for('season_vote_page') }}">
       <input type="hidden" name="nonce" value="{{ nonce }}">
       <div class="field">
         <label for="vote-player">游戏 ID</label>
-        <input id="vote-player" name="player_id" maxlength="64" required autocomplete="off" spellcheck="false" placeholder="例如 2c475e4f-2463-45e1-8f01-4f4ecc2c9125">
+        <input id="vote-player" name="player_id" maxlength="64" required autocomplete="off" spellcheck="false" placeholder="例如 11111111-2222-3333-4444-555555555555">
       </div>
       <div class="field">
         <label for="vote-season">返场季节</label>

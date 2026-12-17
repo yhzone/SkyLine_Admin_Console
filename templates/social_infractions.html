@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from '_social_nav.html' import social_tabs %}
+{% from '_social_nav.html' import social_tabs with context %}
 {% macro value(item, fallback='—') -%}
   {{- item if item is defined and item is not none and item != '' else fallback -}}
 {%- endmacro %}

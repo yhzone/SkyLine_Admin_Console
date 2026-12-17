@@ -161,6 +161,13 @@ function render(data) {
   setText('monitor-qwd-healthy', qwd.available ? number(qwd.healthy) : '不可用');
   setText('monitor-qwd-nodes', qwd.available ? number(qwd.nodes) : '不可用');
   setText('monitor-qwd-rooms', qwd.available ? number((qwd.rooms || []).length) : '不可用');
+  replaceRows('monitor-server-list', (qwd.servers || []).map(function (row) {
+    var healthy = Number(row.healthy) || 0;
+    var nodes = Number(row.nodes) || 0;
+    var state = nodes === 0 ? '离线' : (healthy === 0 ? '离线' : (healthy < nodes ? '降级' : '正常'));
+    return [row.host || '未知', healthy + '/' + nodes, state,
+            number(row.rooms), number(row.players), number(row.capacity)];
+  }), 6, '暂无服务器数据');
   replaceRows('monitor-qwd-room-list', (qwd.rooms || []).map(function (room) {
     return [room.room_id || '—', endpointLabel(room.udp_host, room.udp_port), number(room.players), number(room.capacity)];
   }), 4, qwd.available ? '没有房间数据' : 'QWD 不可用');

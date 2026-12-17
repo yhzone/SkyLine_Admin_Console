@@ -12,7 +12,7 @@
   </section>
 
   {% if social_tab %}
-  {% from '_social_nav.html' import social_tabs %}
+  {% from '_social_nav.html' import social_tabs with context %}
   {{ social_tabs(social_tab) }}
   {% endif %}
 

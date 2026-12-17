@@ -19,6 +19,7 @@
 | `chat_commands_checkin.json` | 签到状态，插件自动写入 | 视为空状态，自动创建 |
 | `motd.json` | 登录前公告 | 客户端无公告，管理页读取失败 |
 | `build_version.json` | 客户端维护模式开关 | 维护模式页面 503 |
+| `chat_mute.json` | 单人禁言与全服禁言状态，后台与插件自动维护 | 视为无禁言 |
 
 ## 哪些文件不要提交
 
@@ -35,6 +36,7 @@ data/server/quest_defs.json
 data/server/map_defs.json
 data/server/*.backup*           运行时备份
 data/server/admin_bridge.json   含密钥
+data/server/chat_mute.json      运行时禁言状态
 ```
 
 `.gitignore` 已排除 `data/**`，仅保留 `data/README.md` 与 `data/server/*.example.json`。

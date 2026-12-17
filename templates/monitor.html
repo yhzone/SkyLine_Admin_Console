@@ -48,6 +48,11 @@
     </article>
   </section>
 
+  <section class="panel monitor-panel" aria-labelledby="monitor-servers-title">
+    <div class="panel__header"><div><p class="section-kicker">SERVERS</p><h2 id="monitor-servers-title">服务器节点</h2><p class="panel__subtitle">主 QWD 统一调度；按服务器统计节点健康、房间与玩家</p></div></div>
+    <div class="monitor-table-wrap"><table class="monitor-table"><thead><tr><th scope="col">服务器</th><th scope="col">节点</th><th scope="col">状态</th><th scope="col">房间</th><th scope="col">玩家</th><th scope="col">容量</th></tr></thead><tbody id="monitor-server-list">{% for row in monitor_snapshot.qwd.servers|default([]) %}<tr><td class="monitor-endpoint__host">{{ row.host }}</td><td>{{ row.healthy }}/{{ row.nodes }}</td><td>{{ '正常' if row.healthy == row.nodes and row.nodes else ('离线' if row.healthy == 0 else '降级') }}</td><td>{{ row.rooms }}</td><td>{{ row.players }}</td><td>{{ row.capacity }}</td></tr>{% else %}<tr><td colspan="6" class="monitor-empty">暂无服务器数据</td></tr>{% endfor %}</tbody></table></div>
+  </section>
+
   <section class="panel monitor-panel" aria-labelledby="monitor-qwd-title">
     <div class="panel__header"><div><p class="section-kicker">ROOM AUTHORITY</p><h2 id="monitor-qwd-title">QWD 房间</h2><p class="panel__subtitle">节点健康与房间占用，只读监控</p></div></div>
     <dl class="monitor-summary monitor-summary--wide">

@@ -8,7 +8,7 @@
 
 | 文件 | 版本 | 说明 |
 | --- | --- | --- |
-| `admin-bridge.js` | 2.2.0 | Admin 官方 API 桥接层，必须与 Flask Admin 配合；归档玩家聊天与审核命中，提供行为库读写、解锁回执（`unlock-ack`）等动作 |
+| `admin-bridge.js` | 2.4.0 | Admin 官方 API 桥接层，必须与 Flask Admin 配合；归档玩家聊天与审核命中，提供行为库读写、禁言、染料、账号绑定、影院、赛季 ID 等官方动作 |
 | `account-link.js` | 1.1.0 | 游戏内华为 + Steam 账号绑定：接管官方未实现的 `POST /account/link_external`，华为验签、Steam 校验 JWT 结构后经官方 `userBindRepository` 写入 |
 | `chat-commands.js` | 1.8.6 | `/指令` 聊天命令集，含在线、公告、时间、资料、签到、货币领取、活动代币、身高、光翼 |
 | `new-player-emotes.js` | 2.0.0 | 表情满级：按官方 staticData 表情目录补齐基础表情与全部等级解锁，存量玩家一次全量、新号上线自动 |
@@ -19,7 +19,11 @@
 | `spam-scorer.js` | 1.0.0 | 垃圾消息评分 |
 | `spam-blocker.js` | 1.0.0 | 垃圾消息拦截 |
 | `connection-logger.js` | 1.0.0 | 连接日志 |
-| `behavior-watch.js` | 1.0.0 | 玩家行为监测：近 7 天聊天刷屏、重复内容、社交骚扰、消息轰炸、连接抖动，独立库 `behavior_watch.db` |
+| `behavior-watch.js` | 1.1.0 | 玩家行为监测：近 7 天聊天刷屏、重复内容、连接抖动；通过后台状态 API 写入独立库 `behavior_watch.db`，默认不接管 `/account/*` 路由 |
+| `chat-mute.js` | 1.1.0 | 单人禁言与全服禁言拦截：读取 `chat_mute.json`，取消发言并只向本人回发提示 |
+| `online-notice.js` | 1.0.0 | 在线聊天公告本机控制面：`/run/skyline-online-notice` 逐人在线投递，离线不补发 |
+| `new-player-cairan.js` | 2.1.0 | AP25 彩染季新玩家初始化（自动补齐/存量补齐）；默认 `since: 0` 停用，需按上线时间配置 |
+| `friend-soft-delete.js` | 1.1.0 | 接管 `POST /service/relationship/api/v1/set_friend_soft_delete`，通过官方 `friendshipRepository` 双向软删除/恢复好友 |
 
 ## 一键安装
 

@@ -1,9 +1,10 @@
 {% extends 'base.html' %}
-{% from '_social_nav.html' import social_tabs %}
+{% from '_social_nav.html' import social_tabs with context %}
 {% macro value(item, fallback='—') -%}
   {{- item if item is defined and item is not none and item != '' else fallback -}}
 {%- endmacro %}
 {% block title %}举报与处罚{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static', filename='reports.css', v='20261215-ticket') }}">{% endblock %}
 {% block content %}
 <div class="page-stack page-stack--compact">
   <section class="page-intro"><div><p class="eyebrow">REPORTS & INFRACTIONS</p><h1>举报处理</h1></div></section>
@@ -33,9 +34,17 @@
 
   <section class="panel">
     <div class="panel__header"><div><p class="section-kicker">REPORT QUEUE</p><h2>举报队列</h2><p class="panel__subtitle">第 {{ page }} / {{ pages }} 页 · 共 {{ total }} 条 · 待处理优先。</p></div></div>
+    <div class="report-queue">
     {% for report in reports %}
-    <article class="moderation-card">
-      <div class="moderation-card__heading"><div><strong>{{ value(report.offender_name, '未知玩家') }}</strong><span>被举报 ID {{ value(report.offender_id) }} · 举报人 {{ value(report.reporter_name, report.reporter_user_id) }} · {{ report.created_at|date_time }}</span></div><span class="status {% if report.state == 'open' %}status--negative{% else %}status--neutral{% endif %}"><span class="status__dot" aria-hidden="true"></span>{% if report.state == 'open' %}待处理{% elif report.state == 'resolved' %}已处理{% elif report.state == 'dismissed' %}已驳回{% else %}{{ report.state }}{% endif %}</span></div>
+    <article class="report-ticket report-ticket--{{ report.state }}" id="report-{{ report.id }}">
+      <header class="report-ticket__head">
+        <div class="report-ticket__identity">
+          <span class="report-ticket__id">工单 #{{ report.id }}</span>
+          <strong>{{ value(report.offender_name, '未知玩家') }}</strong>
+          <span class="report-ticket__sub">被举报 ID {{ value(report.offender_id) }} · 举报人 {{ value(report.reporter_name, report.reporter_user_id) }} · {{ report.created_at|date_time }}</span>
+        </div>
+        <span class="status {% if report.state == 'open' %}status--negative{% else %}status--neutral{% endif %}"><span class="status__dot" aria-hidden="true"></span>{% if report.state == 'open' %}待处理{% elif report.state == 'resolved' %}已处理{% elif report.state == 'dismissed' %}已驳回{% else %}{{ report.state }}{% endif %}</span>
+      </header>
       <dl class="moderation-meta"><div><dt>类型</dt><dd>{{ value(report.report_type) }}</dd></div><div><dt>社交内容</dt><dd>{{ value(report.social_feed_id) }}</dd></div><div><dt>聊天引用</dt><dd>{{ value(report.chat_msg) }}</dd></div></dl>
       <p class="moderation-card__message">{{ value(report.message, '未填写说明') }}</p>
       <div class="moderation-card__actions"><a class="button button--quiet" href="{{ url_for('chat_messages', player=report.offender_id, range='30d') }}">查看被举报玩家完整聊天记录</a></div>
@@ -74,10 +83,11 @@
         </div>
       </details>
       {% if report.state == 'open' %}
-      <form method="post" action="{{ url_for('update_report', report_id=report.id) }}" class="inline-fields moderation-card__actions"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button--outline" name="action" value="resolve" type="submit">标记已处理</button><button class="button button--outline" name="action" value="dismiss" type="submit">驳回</button><div class="field"><label class="sr-only" for="reason-{{ report.id }}">限制原因</label><input id="reason-{{ report.id }}" name="reason" maxlength="200" placeholder="限制原因"></div><div class="field"><label class="sr-only" for="hours-{{ report.id }}">时长</label><input id="hours-{{ report.id }}" name="hours" type="number" min="1" max="8760" value="24"></div><button class="button button--primary" name="action" value="ban" type="submit">{% if is_super_admin %}登录限制{% else %}提交封禁申请{% endif %}</button></form>
+      <form method="post" action="{{ url_for('update_report', report_id=report.id) }}" class="inline-fields moderation-card__actions"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button--outline" name="action" value="resolve" type="submit" formnovalidate>标记已处理</button><button class="button button--outline" name="action" value="dismiss" type="submit" formnovalidate>驳回</button><div class="field"><label class="sr-only" for="reason-{{ report.id }}">限制原因</label><input id="reason-{{ report.id }}" name="reason" maxlength="200" placeholder="限制原因（封禁必填）" required></div><div class="field"><label class="sr-only" for="hours-{{ report.id }}">时长</label><input id="hours-{{ report.id }}" name="hours" type="number" min="1" max="8760" value="24" required></div><button class="button button--primary" name="action" value="ban" type="submit">{% if is_super_admin %}登录限制{% else %}提交封禁申请{% endif %}</button></form>
       {% endif %}
     </article>
     {% else %}<div class="empty-state"><strong>没有匹配的举报</strong><span>新的玩家举报会显示在这里。</span></div>{% endfor %}
+    </div>
     {% if pages > 1 %}
     <div class="pagination"><span class="pagination__summary">第 {{ page }} / {{ pages }} 页 · 共 {{ total }} 条</span><div class="pagination__actions">
       {% if page > 1 %}<a class="button button--outline" href="{{ url_for('reports', state=selected_state, type=selected_type, offender=offender, reporter=reporter, feed=feed, search=search, sort=sort, page=page-1) }}">上一页</a>{% endif %}

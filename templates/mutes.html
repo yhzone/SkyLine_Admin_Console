@@ -1,0 +1,87 @@
+{% extends 'base.html' %}
+{% from '_social_nav.html' import social_tabs %}
+{% block title %}禁言管理{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static', filename='mutes.css', v='20261217-mute1') }}">{% endblock %}
+{% block content %}
+<div class="page-stack page-stack--compact mutes-page">
+  <section class="page-intro"><div><p class="eyebrow">CHAT MUTE</p><h1>禁言管理</h1><p class="page-intro__description">被禁言玩家发送聊天时，服务端会拦截消息，只向本人返回禁言提示和解禁时间；开启全服禁言后全服玩家发送消息都会被拦截并提示。</p></div></section>
+  {{ social_tabs('mutes') }}
+
+  <section class="panel" id="global-mute">
+    <div class="panel__header"><div><p class="section-kicker">GLOBAL MUTE</p><h2>全服禁言</h2><p class="panel__subtitle">开启后全服玩家发送聊天都会被拦截，只向本人显示「发送失败，管理员已开启全服禁言」；关闭后恢复。</p></div></div>
+    <div class="global-mute-state">
+      {% if global_mute %}
+      <span class="status status--negative"><span class="status__dot" aria-hidden="true"></span>全服禁言中</span>
+      <span class="global-mute-hint">操作人 {{ global_mute.by }} · {{ global_mute.at_label }}</span>
+      <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="global_off"><button class="button button--outline" type="submit">关闭全服禁言</button></form>
+      {% else %}
+      <span class="status status--positive"><span class="status__dot" aria-hidden="true"></span>未开启</span>
+      <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="global_on"><button class="button button--primary" type="submit">开启全服禁言</button></form>
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">SET MUTE</p><h2>设置禁言</h2><p class="panel__subtitle">禁言立即生效，玩家发言会被拦截并只向本人提示解禁时间。</p></div></div>
+    <form class="filter-grid mutes-form" method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="set">
+      <div class="field"><label for="mute-player">玩家（最近 300 名）</label><select id="mute-player" name="userId" required>{% for p in players %}<option value="{{ p[0] }}">{{ p[1] }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="mute-player-uuid">完整 UUID（优先）</label><input id="mute-player-uuid" name="userIdManual" maxlength="64" placeholder="粘贴 36 位玩家 UUID" autocomplete="off"></div>
+      <div class="field"><label for="mute-hours">禁言时长（小时）</label><input id="mute-hours" name="hours" type="number" min="1" max="8760" value="24" required></div>
+      <div class="field"><label for="mute-reason">原因（可选）</label><input id="mute-reason" name="reason" maxlength="200"></div>
+      <div class="filter-actions"><button class="button button--primary" type="submit">禁言</button></div>
+    </form>
+  </section>
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">MUTES</p><h2>当前禁言列表</h2><p class="panel__subtitle">共 {{ mutes|length }} 条</p></div></div>
+    {% if error %}<p class="monitor-empty">{{ error }}</p>{% elif mutes %}
+    <div class="monitor-table-wrap"><table class="monitor-table mutes-table">
+      <thead><tr><th>玩家</th><th>用户 ID</th><th>解禁时间</th><th>原因</th><th>操作人</th><th>操作</th></tr></thead>
+      <tbody>
+      {% for m in mutes %}
+        <tr>
+          <td class="cell-nowrap" data-label="玩家"><a href="{{ url_for('social_mutes', chat=m.userId) }}#chat">{{ m.name }}</a></td>
+          <td class="monitor-endpoint__host cell-nowrap" data-label="用户 ID">{{ m.userId }}</td>
+          <td class="cell-nowrap" data-label="解禁时间">{{ m.until_label }}</td>
+          <td class="cell-wrap" data-label="原因">{{ m.reason or '—' }}</td>
+          <td class="cell-nowrap" data-label="操作人">{{ m.by }}</td>
+          <td class="actions-cell" data-label="操作"><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="clear"><input type="hidden" name="userId" value="{{ m.userId }}"><button class="button button--outline button--compact" type="submit">解禁</button></form></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% else %}<p class="monitor-empty">当前没有被禁言的玩家。</p>{% endif %}
+  </section>
+
+  <section class="panel" id="chat">
+    <div class="panel__header"><div><p class="section-kicker">CHAT ARCHIVE</p><h2>聊天归档查询</h2><p class="panel__subtitle">输入玩家 UUID 查看其历史聊天，以及近 10 分钟内其他玩家的聊天记录。</p></div></div>
+    <form class="filter-grid mutes-form" method="get">
+      <div class="field"><label for="chat-player">玩家 UUID</label><input id="chat-player" name="chat" value="{{ chat_player }}" maxlength="64" placeholder="粘贴完整 36 位 UUID" autocomplete="off"></div>
+      <div class="filter-actions"><button class="button button--primary" type="submit">查询聊天记录</button></div>
+    </form>
+    {% if chat_error %}
+    <p class="monitor-empty">聊天归档读取失败：{{ chat_error }}</p>
+    {% elif chat_player %}
+    <p class="panel__subtitle chat-summary">玩家 <span class="monitor-endpoint__host">{{ chat_player }}</span> 的历史聊天共 {{ chat_history_total }} 条，以下显示最近 100 条。</p>
+    {% if chat_history %}
+    <div class="monitor-table-wrap"><table class="monitor-table chat-table">
+      <colgroup><col class="col-time"><col class="col-user"><col class="col-user"><col class="col-channel"><col class="col-level"><col class="col-message"></colgroup>
+      <thead><tr><th>时间</th><th>发送方</th><th>接收方</th><th>频道</th><th>地图</th><th>内容</th></tr></thead>
+      <tbody>{% for m in chat_history %}<tr><td class="cell-nowrap" data-label="时间">{{ m.time }}</td><td class="monitor-endpoint__host cell-nowrap" data-label="发送方">{{ m.sender }}{% if m.self %}（本人）{% endif %}</td><td class="monitor-endpoint__host cell-nowrap" data-label="接收方">{{ m.recipient }}</td><td class="cell-nowrap" data-label="频道">{{ m.channel }}</td><td class="cell-nowrap" data-label="地图">{{ m.level }}</td><td class="cell-wrap" data-label="内容">{{ m.message }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}<p class="monitor-empty">该玩家暂无归档聊天记录。</p>{% endif %}
+
+    <div class="panel__header chat-subhead"><div><p class="section-kicker">RECENT OTHERS</p><h2>近 10 分钟其他玩家聊天</h2><p class="panel__subtitle">采样时间 {{ chat_now }}（北京时间）· 不含被搜索玩家本人 · 最多 100 条</p></div></div>
+    {% if chat_other_recent %}
+    <div class="monitor-table-wrap"><table class="monitor-table chat-table">
+      <colgroup><col class="col-time"><col class="col-user"><col class="col-user"><col class="col-channel"><col class="col-level"><col class="col-message"></colgroup>
+      <thead><tr><th>时间</th><th>发送方</th><th>接收方</th><th>频道</th><th>地图</th><th>内容</th></tr></thead>
+      <tbody>{% for m in chat_other_recent %}<tr><td class="cell-nowrap" data-label="时间">{{ m.time }}</td><td class="monitor-endpoint__host cell-nowrap" data-label="发送方">{{ m.sender }}</td><td class="monitor-endpoint__host cell-nowrap" data-label="接收方">{{ m.recipient }}</td><td class="cell-nowrap" data-label="频道">{{ m.channel }}</td><td class="cell-nowrap" data-label="地图">{{ m.level }}</td><td class="cell-wrap" data-label="内容">{{ m.message }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}<p class="monitor-empty">近 10 分钟内没有其他玩家的聊天记录。</p>{% endif %}
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

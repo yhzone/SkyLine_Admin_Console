@@ -2,6 +2,36 @@
 
 All notable changes to Skyline Admin Console are documented here. The format follows Keep a Changelog and the project uses Semantic Versioning.
 
+## [2.15.0] - 2026-12-17
+
+### Added
+
+- 影院管理：主厅大屏片单与播放列表（添加、上移/下移、移除、循环开关）；支持上传视频转码 HLS 并实时显示进度，也可登记链接片源；官方影片显示中文名称；一键恢复官方片库。
+- 禁言管理：单人禁言/解禁、全服禁言开关与聊天归档查询；`chat-mute` 插件拦截发言并只向本人回发提示（全服禁言提示「发送失败，管理员已开启全服禁言」）。
+- 账号绑定管理：按 UUID / 外部账号查询 Steam 与华为绑定，支持解绑、改绑到新 UUID 与补绑；通过官方 `userBindRepository` 读写。
+- 染料发放：单人/全服染料（`color_*`）发放与全服清零，支持 WebSocket 实时到账；染料锻造页在 rc13 原生支持后保留只读说明入口。
+- 在线聊天公告：以「【管理员】」前缀逐人在线投递，支持预览、确认试发/群发与发送记录。
+- 新玩家初始化：AP25 彩染季自动初始化、指定玩家/老玩家批量补齐与失败重试；默认停用，需配置上线时间。
+- 异常历史：只读查看账号服务退出记录、致命错误日志与重启就绪时间。
+- 总览、节点管理、服务监控新增按 UDP 服务器聚合的跨服务器状态、房间与玩家统计。
+- 新插件：`chat-mute.js` 1.1.0、`online-notice.js` 1.0.0、`friend-soft-delete.js` 1.1.0、`new-player-cairan.js` 2.1.0；`admin-bridge.js` 升级到 2.4.0，新增 `mute-set`/`mute-clear`/`mute-list`/`mute-global-set`、`binds-read`/`binds-all`、`bind-unbind`/`bind-move`/`bind-attach`、`dye-zero-all`、`season-ids` 动作；`behavior-watch.js` 升级到 1.1.0。
+- 举报处理：工单式卡片布局、封禁原因与时长必填；处理结果通过站内信通知举报人。
+
+### Changed
+
+- 影院媒体存储目录、公开播放地址与官方片库备份路径改为 `XYSKY_CINEMA_MEDIA_ROOT` / `XYSKY_CINEMA_MEDIA_BASE` / `XYSKY_CINEMA_OFFICIAL_BACKUP` 可配置。
+- 行为监测改用后台状态 API 写入行为库；`observeRoutes` 默认为空，不再接管 `/account/set_friends`、`/account/set_friend_statues`、`/account/send_message` 等官方路由。
+- 社交与审核页面导入导航宏时携带上下文，修复部分页面导航标签渲染异常。
+- 全服邮件与公告：`message-broadcast` 可省略请求 ID，自动生成批次号；全服邮件表单只保留标题、正文与有效期。
+- 季节投票一键排期：选择季节时规范窗口并同步 `seasons.json` 的当前/上一赛季 ID。
+
+### Fixed
+
+- 修复好友送礼等场景客户端提示「非法请求」：`behavior-watch` 不再通过 `observeRoutes` 接管 `/account/send_message` 等内置账号路由。
+- 修复举报处理页「标记已处理 / 驳回」被同一表单内封禁原因与时长必填校验阻断的问题（按钮加 `formnovalidate`）。
+- 修复社交与审核各页面导入 `_social_nav.html` 缺少上下文导致部分页面导航标签渲染异常。
+- 修复 `behavior-watch` 直接打开行为库 SQLite 的写入方式，改为通过后台状态 API 落库。
+
 ## [2.14.1] - 2026-12-08
 
 ### Fixed

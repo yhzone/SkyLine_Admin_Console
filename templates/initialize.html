@@ -1,0 +1,38 @@
+{% extends 'base.html' %}
+{% block title %}新玩家初始化{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static',filename='initialize.css',v='210') }}">{% endblock %}
+{% macro fields(action) %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="{{ action }}">{% endmacro %}
+{% block content %}
+<div class="page-stack init-panel">
+<section class="page-intro"><div><p class="eyebrow">AP25 · 彩染季</p><h1>新玩家初始化</h1><p class="page-intro__description">自动设置仅影响新玩家。手动补齐保留任务和奖励状态。</p></div><a class="button button--outline" href="{{ url_for('initialize_players') }}">刷新状态</a></section>
+{% if error %}<div role="alert" class="flash flash--error">{{ error }}</div>{% elif data %}
+{% set j=data.job %}{% set locked=j and j.status in ['scanning','ready','running'] %}
+{% set kind={'batch':'老玩家批量补齐','single':'指定玩家补齐','auto':'自动初始化','config':'配置变更','retry':'失败重试'} %}
+<div class="init-totals">{% for label,num in [('自动完成',data.total.auto),('手动补齐',data.total.manual),('累计失败',data.total.failed),('待重试',data.retryCount)] %}<div class="panel"><span>{{label}}</span><strong>{{num}}</strong></div>{% endfor %}</div>
+{% if j %}
+<section class="panel init-job"><div class="init-row"><h2>{{kind[j.kind]}}</h2><strong>{{{'scanning':'正在预览','ready':'待确认','running':'正在执行','expired':'已过期','done':'已结束','failed':'未完成','cancelled':'已取消'}[j.status]}}</strong></div>
+{% if j.target %}<code>{{j.target}}</code>{% endif %}
+{% if j.status in ['scanning','running'] %}<progress max="{{ (j.total if j.status=='scanning' else j.pending) or 1 }}" value="{{ j.scanned if j.status=='scanning' else j.processed }}"></progress>{% endif %}
+<p>{{j.note}}</p><p>已查 {{j.scanned}} / {{j.total}} 人 · 排除 {{j.excluded}} 人 · 已齐 {{j.already}} 人</p>
+<p>预览需补 {{j.pending}} 人 · 物品 {{j['items']}} 项 · 世界进度 {{j.worlds}} 项 · 星盘 {{j.stars}} 项</p>
+{% if j.processed %}<p>已处理 {{j.processed}} 人 · 成功 {{j.ok}} 人 · 失败 {{j.failed}} 人 · 跳过 {{j.skipped}} 人 · 回读确认 {{j.written}} 项</p>{% endif %}
+{% if can_write and j.owned and j.status in ['ready','scanning'] %}
+{% if j.status=='ready' %}{% set phrase='确认补齐' if j.kind=='single' else '确认补齐 '~j.pending~' 人' %}
+<form method="post">{{fields('confirm')}}<input type="hidden" name="token" value="{{j.token}}"><label>请在 {{j.expires|date_time}} 前输入「{{phrase}}」<input name="confirmation" required autocomplete="off" placeholder="{{phrase}}"></label><button class="button button--primary">确认执行</button></form>{% endif %}
+<form method="post">{{fields('cancel')}}<input type="hidden" name="token" value="{{j.token}}"><button class="button button--outline">取消预览</button></form>{% endif %}
+</section>{% endif %}
+<div class="init-cols">
+<section class="panel"><div class="init-row"><h2>自动初始化</h2><strong>{{'开启' if data.enabled else '已暂停'}}</strong></div>
+<p>自 {{data.since|date_time}}（北京时间）起注册。首次连接时补齐 5 条任务链并收尾进行中的彩染季任务。</p>
+<form method="post">{{fields('config')}}<input type="hidden" name="settings_present" value="1"><input type="hidden" name="revision" value="{{data.revision}}">
+{% for key,label in [('enabled','新账号自动完成彩染季'),('constellation','同时补齐 5 个星盘项目（含手动补齐）')] %}<label class="init-option"><input type="checkbox" name="{{key}}" value="1" {% if data[key] %}checked{% endif %} {% if not can_write or locked %}disabled{% endif %}>{{label}}</label>{% endfor %}
+{% if can_write and not locked %}<button class="button button--primary">保存并立即生效</button>{% endif %}</form><p>版本 {{data.version}} · 设置版本 {{data.revision}} · 自动队列 {{data.busy}} 人</p></section>
+<section class="panel"><h2>手动补齐</h2><p>仅新增缺失的物品、世界进度及已开启的星盘项。保留正在进行及待领奖任务，不发放货币。</p>
+{% if not can_write %}<p>仅主管理员可执行操作和查看个人记录。</p>{% elif locked %}<p>请先完成当前任务或取消预览。</p>{% else %}
+<form method="post">{{fields('single')}}<label>指定玩家 UUID<input name="user_id" required autocomplete="off" maxlength="36" placeholder="输入完整 UUID"></label><button class="button button--outline">预览该玩家</button></form>
+<p>批量范围为上述截止时间前注册的老玩家，排除系统账号。</p><div class="init-row"><form method="post">{{fields('batch')}}<button class="button button--outline">预览全部老玩家</button></form>{% if data.retryCount %}<form method="post">{{fields('retry')}}<button class="button button--outline">预览失败项</button></form>{% endif %}</div>{% endif %}</section></div>
+{% if can_write %}<section class="panel"><h2>执行记录</h2><p>自管理模块上线起统计。保留最近 120 条记录，失败重试仅补缺失解锁。</p>
+{% for row in data.records %}<article class="init-record"><div><strong>{{kind[row.kind]}} · {{'失败' if row.status=='failed' else '成功'}}</strong> <time>{{row.at|date_time}} · {{row.actor}}</time><p>{{row.detail}}</p>{% if row.id %}<code>{{row.id}}</code>{% endif %}</div>
+{% if row.status=='failed' and not locked %}<form method="post">{{fields('single')}}<input type="hidden" name="user_id" value="{{row.id}}"><button class="button button--outline">预览重试</button></form>{% endif %}</article>{% else %}<p>暂无执行记录。</p>{% endfor %}</section>{% endif %}
+{% endif %}</div>
+{% endblock %}

@@ -53,4 +53,5 @@ data/*
 !data/README.md
 !data/server
 data/server/*
+!data/server/*.json.example
 !data/server/*.example.json

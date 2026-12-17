@@ -165,6 +165,16 @@ SESSION_COOKIE_SECURE=true
 
 如果使用外部 `settings.json`，确保 `SECRET_KEY`、`ADMIN_USER`、`PASSWORD_HASH` 都存在。
 
+影院管理默认将 HLS 输出到 `/var/www/skyline-home/assets/media`，公开播放地址默认 `https://media.example.com/assets/media`。部署时按实际域名与目录覆盖：
+
+```dotenv
+XYSKY_CINEMA_MEDIA_ROOT=/var/www/skyline-home/assets/media
+XYSKY_CINEMA_MEDIA_BASE=https://cdn.example.com/assets/media
+XYSKY_CINEMA_OFFICIAL_BACKUP=/opt/xysky-admin/state/cinema_official_video_defs.json
+```
+
+也可以在 `settings.json` 里使用同名键（`CINEMA_MEDIA_ROOT`、`CINEMA_MEDIA_BASE`、`CINEMA_OFFICIAL_BACKUP`）覆盖；`settings.json` 的优先级高于环境变量。
+
 ## 7. 启动 systemd
 
 仓库提供 `deploy/xysky-admin.service`。如果路径不同，先修改 `WorkingDirectory`、`User`、`Group`、`ExecStart` 和 `ReadWritePaths`，再安装：

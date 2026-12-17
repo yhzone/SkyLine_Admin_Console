@@ -125,11 +125,74 @@ MONITOR_PORTS = (
     ('历史 UDP 入口', 9312, 'udp'),
     ('未启用 HTTPS 配置端口', 25566, 'tcp'),
 )
+_UDP_PORT_CACHE = {'at': 0, 'ports': ()}
+
+
+def local_udp_ports():
+    """本地实际在用的 UDP 房间端口：已启用的 systemd 单元 + 当前监听端口。
+
+    缩容后未启用的端口不再参与监控，避免被误报为“异常”。
+    """
+    now = time.monotonic()
+    if now - _UDP_PORT_CACHE['at'] < 15:
+        return _UDP_PORT_CACHE['ports']
+    ports = set()
+    try:
+        result = subprocess.run(
+            ['systemctl', 'list-unit-files', 'xysky-udp-colorsky-*.service',
+             '--state=enabled', '--no-legend', '--no-pager'],
+            capture_output=True, text=True, timeout=2, check=False)
+        for line in result.stdout.splitlines():
+            match = re.search(r'xysky-udp-colorsky-(\d+)\.service', line)
+            if match:
+                ports.add(int(match.group(1)))
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    try:
+        for line in Path('/proc/net/udp').read_text().splitlines()[1:]:
+            columns = line.split()
+            port = int(columns[1].rsplit(':', 1)[1], 16)
+            if 19133 <= port <= 19162:
+                ports.add(port)
+    except (OSError, ValueError, IndexError):
+        pass
+    values = tuple(sorted(ports))
+    _UDP_PORT_CACHE.update({'at': now, 'ports': values})
+    return values
+
+
+def monitor_units():
+    return (
+        ('sky-xysky', '账号服务'),
+        *((udp_room_unit(port), f'UDP 房间 {port}') for port in local_udp_ports()),
+        ('xysky-qwd', 'QWD 房间管理'),
+        ('xysky-motd-proxy', 'HTTP/WS 代理'),
+        ('xysky-admin', '管理后台'),
+    )
+
+
+def monitor_ports():
+    return (
+        ('SSH', 22, 'tcp'),
+        ('HTTP/WS 代理', 80, 'tcp'),
+        ('管理后台 HTTPS', 8443, 'tcp'),
+        ('旧版代理入口', 25565, 'tcp'),
+        ('账号服务内部端口', 18080, 'tcp'),
+        *((f'UDP 房间 {port}', port, 'udp') for port in local_udp_ports()),
+        ('QWD HTTP', 1131, 'tcp'),
+        ('历史 TCP 入口', 8000, 'tcp'),
+        ('历史 UDP 入口', 9312, 'udp'),
+        ('未启用 HTTPS 配置端口', 25566, 'tcp'),
+    )
+
+
 ADMIN_PERMISSIONS = {
     'dashboard': '总览',
     'players': '玩家中心',
     'tasks': '任务与活动',
     'social': '社交与审核',
+    'mute': '禁言管理',
+    'cinema': '影院管理',
     'messages': '消息中心',
     'notify': '实时通知',
     'plugins': '官方插件',
@@ -145,6 +208,8 @@ ADMIN_PERMISSION_HINTS = {
     'players': '玩家资料、货币、物品、Buff 与会话',
     'tasks': '每日任务、季节排期、活动与季节投票',
     'social': '内容审核、举报、消息审核、行为审核',
+    'mute': '玩家禁言设置、解除与聊天归档查询',
+    'cinema': '光遇影院影片上传、放映频道排期与恢复官方',
     'messages': '单人消息、全服邮件、MOTD',
     'notify': 'WebSocket 通知与全服广播',
     'plugins': '插件状态与官方操作面板',
@@ -158,13 +223,16 @@ PERMISSION_PREFIXES = (
     ('/admin/admins', 'admins'),
     ('/admin/ban-requests', 'dashboard'),
     ('/admin/api/overview', 'dashboard'),
+    ('/admin/incidents', 'monitor'),
     ('/admin/api/monitor', 'monitor'),
     ('/admin/api/nodes', 'nodes'),
     ('/admin/api/trends', 'trends'),
+    ('/admin/account-binds', 'players'),
     ('/admin/players', 'players'),
     ('/admin/users', 'players'),
     ('/admin/user/', 'players'),
     ('/admin/economy', 'players'),
+    ('/admin/dyes', 'players'),
     ('/admin/items', 'players'),
     ('/admin/wax-yield', 'players'),
     ('/admin/tasks', 'tasks'),
@@ -172,6 +240,8 @@ PERMISSION_PREFIXES = (
     ('/admin/season-vote', 'tasks'),
     ('/admin/social', 'social'),
     ('/admin/reports', 'social'),
+    ('/admin/mutes', 'mute'),
+    ('/admin/cinema', 'cinema'),
     ('/admin/chat-messages', 'social'),
     ('/admin/chat-moderation', 'social'),
     ('/admin/behavior', 'social'),
@@ -179,7 +249,10 @@ PERMISSION_PREFIXES = (
     ('/admin/mail', 'messages'),
     ('/admin/motd', 'messages'),
     ('/admin/magic', 'messages'),
+    ('/admin/notify/online-chat', 'admins'),
     ('/admin/notify', 'notify'),
+    ('/admin/dye-forge', 'plugins'),
+    ('/admin/initialize', 'plugins'),
     ('/admin/plugins', 'plugins'),
     ('/admin/official', 'plugins'),
     ('/admin/ops/', 'plugins'),
@@ -197,18 +270,21 @@ PUBLIC_PATHS = {'/', '/vote', '/admin/login', '/admin/logout'}
 NAV_ENDPOINT_MODULES = {
     'dashboard': 'dashboard',
     'players_list': 'players', 'players_profile_entry': 'players', 'player_height': 'players',
-    'players_online': 'players', 'economy': 'players', 'player_items': 'players', 'player_buffs': 'players',
+    'account_binds': 'players',
+    'players_online': 'players', 'economy': 'players', 'dyes': 'players', 'player_items': 'players', 'player_buffs': 'players',
     'user_detail': 'players', 'player_profile': 'players',
     'tasks_daily': 'tasks', 'tasks_progress': 'tasks', 'seasons': 'tasks', 'tasks_events': 'tasks',
     'tasks_preview': 'tasks', 'season_vote_admin': 'tasks', 'tasks_static': 'tasks',
     'social': 'social', 'reports': 'social', 'chat_messages': 'social', 'chat_moderation': 'social',
     'behavior_review': 'social', 'social_infractions': 'social', 'social_friends': 'social',
+    'social_mutes': 'mute',
+    'cinema_page': 'cinema', 'cinema_upload': 'cinema',
     'chat_moderation_detail': 'social', 'behavior_review_detail': 'social',
     'messages_single': 'messages', 'messages_broadcast': 'messages', 'messages_status': 'messages',
     'motd': 'messages', 'mail': 'messages', 'magic_mail': 'messages', 'broadcast_mail': 'messages',
     'notify_single': 'notify', 'notify_broadcast': 'notify',
     'plugins_page': 'plugins', 'official_operations': 'plugins',
-    'monitor_page': 'monitor', 'monitor_data': 'monitor', 'logs': 'logs',
+    'monitor_page': 'monitor', 'monitor_data': 'monitor', 'incidents_page': 'monitor', 'logs': 'logs',
     'nodes_page': 'nodes', 'nodes_data': 'nodes', 'nodes_merge': 'nodes',
     'trends_page': 'trends', 'trends_data': 'trends',
     'admin_accounts': 'admins',
@@ -219,7 +295,7 @@ SEASON_NAMES = {
     'season_03': '追光季', 'season_04': '归属季', 'season_05': '音韵季',
     'season_06': '魔法季', 'season_07': '圣岛季', 'season_08': '预言季',
     'season_09': '梦想季', 'season_10': '集结季', 'season_11': '小王子季',
-    'season_12': '风行季', 'season_13': '深渊季', 'season_14': '表演季',
+    'season_12': '风行季', 'season_13': '深渊季', 'season_14': '表演季', 'season_15': '破晓季',
     'season_16': '欧若拉季', 'season_17': '追忆季', 'season_18': '夜行季',
     'season_19': '拾光季', 'season_20': '归巢季', 'season_21': '九色鹿季',
     'season_22': '筑巢季', 'season_23': '二重奏季', 'season_24': '姆明季',
@@ -315,7 +391,7 @@ class MonitorSampler:
 
     def _services(self, now, uptime_seconds):
         properties = 'Id,ActiveState,SubState,MainPID,ActiveEnterTimestampMonotonic,NRestarts,CPUUsageNSec,MemoryCurrent'
-        command = ['systemctl', 'show', '--no-pager', f'--property={properties}', *(unit for unit, _ in MONITOR_UNITS)]
+        command = ['systemctl', 'show', '--no-pager', f'--property={properties}', *(unit for unit, _ in monitor_units())]
         records = {}
         try:
             result = subprocess.run(command, capture_output=True, text=True, timeout=2, check=False)
@@ -337,7 +413,7 @@ class MonitorSampler:
         except (OSError, subprocess.TimeoutExpired):
             pass
         services = []
-        for unit, label in MONITOR_UNITS:
+        for unit, label in monitor_units():
             record = records.get(unit, {})
             active = record.get('ActiveState')
             pid = self._integer(record.get('MainPID'))
@@ -369,7 +445,7 @@ class MonitorSampler:
         return services
 
     def _qwd(self):
-        result = {'available': False, 'healthy': None, 'nodes': None, 'rooms': []}
+        result = {'available': False, 'healthy': None, 'nodes': None, 'rooms': [], 'servers': []}
         try:
             connection = http.client.HTTPConnection(os.environ.get('QWD_MONITOR_HOST', '127.0.0.1'),
                                                     int(os.environ.get('QWD_MONITOR_PORT', '1131')), timeout=1)
@@ -391,7 +467,36 @@ class MonitorSampler:
                         'players': room.get('playerCount', room.get('players', 0)),
                         'capacity': room.get('capacity'),
                     })
-            result.update({'available': response.status == 200, 'healthy': sum(1 for node in nodes if node.get('connected') and not node.get('draining')), 'nodes': len(nodes), 'rooms': rooms})
+            servers = {}
+            for node in nodes:
+                if not isinstance(node, dict):
+                    continue
+                host = ''
+                for room in node.get('rooms') or []:
+                    if isinstance(room, dict) and room.get('udpHost'):
+                        host = str(room['udpHost'])
+                        break
+                if not host:
+                    host = '未知'
+                entry = servers.setdefault(host, {'host': host, 'nodes': 0, 'healthy': 0,
+                                                  'rooms': 0, 'players': 0, 'capacity': 0})
+                entry['nodes'] += 1
+                if node.get('connected') and not node.get('draining'):
+                    entry['healthy'] += 1
+                for room in node.get('rooms') or []:
+                    if not isinstance(room, dict):
+                        continue
+                    entry['rooms'] += 1
+                    players = room.get('playerCount', room.get('players', 0))
+                    if isinstance(players, int) and not isinstance(players, bool):
+                        entry['players'] += players
+                    capacity = room.get('capacity')
+                    if isinstance(capacity, int) and not isinstance(capacity, bool):
+                        entry['capacity'] += capacity
+            result.update({'available': response.status == 200,
+                           'healthy': sum(1 for node in nodes if node.get('connected') and not node.get('draining')),
+                           'nodes': len(nodes), 'rooms': rooms,
+                           'servers': sorted(servers.values(), key=lambda row: (-row['nodes'], row['host']))})
         except (OSError, ValueError, TypeError, KeyError):
             pass
         return result
@@ -440,7 +545,7 @@ class MonitorSampler:
             except (OSError, ValueError, IndexError):
                 continue
         ports = []
-        for label, number, protocol in MONITOR_PORTS:
+        for label, number, protocol in monitor_ports():
             connect_ms = None
             http_status = None
             if protocol == 'tcp':
@@ -489,7 +594,7 @@ class MonitorSampler:
 
     def _faults(self, now):
         if now - self.logs_cached_at >= 5:
-            units = [unit for unit, _ in MONITOR_UNITS]
+            units = [unit for unit, _ in monitor_units()]
             command = ['journalctl', '--since', '5 minutes ago', '--no-pager', '--output=json', '-n', '200']
             for unit in units:
                 command.extend(['--unit', unit])
@@ -1025,9 +1130,30 @@ def qwd_nodes_snapshot():
             'rooms': rooms,
         })
     nodes.sort(key=lambda item: item['node_label'])
+    # Cross-server aggregation: group nodes by UDP host.
+    servers = {}
+    for item in nodes:
+        host = ''
+        for room in item.get('rooms') or []:
+            if room.get('udp_host'):
+                host = room['udp_host']
+                break
+        if not host:
+            host = 'unknown'
+        entry = servers.setdefault(host, {'host': host, 'nodes': 0, 'healthy': 0,
+                                          'rooms': 0, 'players': 0, 'capacity': 0})
+        entry['nodes'] += 1
+        if item.get('connected') and not item.get('draining'):
+            entry['healthy'] += 1
+        entry['rooms'] += item.get('room_count') or 0
+        entry['players'] += item.get('player_count') or 0
+        if isinstance(item.get('capacity'), int) and not isinstance(item.get('capacity'), bool):
+            entry['capacity'] += item['capacity']
+    servers = sorted(servers.values(), key=lambda row: (-row['nodes'], row['host']))
     snapshot.update({
         'available': True,
         'nodes': nodes,
+        'servers': servers,
         'recommendations': qwd_merge_recommendations(nodes),
         'summary': {'nodes': len(nodes), 'healthy': healthy,
                     'rooms': total_rooms, 'players': total_players,
@@ -1138,6 +1264,7 @@ def create_app(config=None):
         COLLECT_DEFS=env_path('XYSKY_COLLECT_DEFS', '/opt/xysky/data/clients/CollectibleDefs.json'),
         UNLOCK_PRESET=env_path('XYSKY_UNLOCK_PRESET', '/opt/xysky-admin/unlock_preset.json'),
         SEASON_FILE=env_path('XYSKY_SEASON_FILE', '/opt/xysky/data/events/season.yaml'),
+        SEASONS_JSON=env_path('XYSKY_SEASONS_JSON', '/opt/xysky/data/server/seasons.json'),
         EVENT_DIR=env_path('XYSKY_EVENT_DIR', '/opt/xysky/data/events'),
         SEASON_RELOAD_STATE=env_path('XYSKY_SEASON_RELOAD_STATE', '/opt/xysky-admin/state/season_reload.json'),
         MOTD_FILE=env_path('XYSKY_MOTD_FILE', '/opt/xysky/data/server/motd.json'),
@@ -1150,6 +1277,9 @@ def create_app(config=None):
         MODERATION_TERMS_FILE=env_path('XYSKY_MODERATION_TERMS_FILE', '/opt/xysky-admin/moderation_terms.json'),
         MODERATION_CASE_LEASE=env_int('XYSKY_MODERATION_CASE_LEASE', 1800),
         BEHAVIOR_CASE_LEASE=env_int('XYSKY_BEHAVIOR_CASE_LEASE', 1800),
+        CINEMA_MEDIA_ROOT=env_path('XYSKY_CINEMA_MEDIA_ROOT', '/var/www/skyline-home/assets/media'),
+        CINEMA_MEDIA_BASE=env_path('XYSKY_CINEMA_MEDIA_BASE', 'https://media.example.com/assets/media'),
+        CINEMA_OFFICIAL_BACKUP=env_path('XYSKY_CINEMA_OFFICIAL_BACKUP', '/opt/xysky-admin/state/cinema_official_video_defs.json'),
         LOG_FILES={
             '账号服务': f'{log_dir}/xysky.log',
             'QWD 房间管理': f'{log_dir}/qwd/qwd.log',
@@ -1569,6 +1699,8 @@ def create_app(config=None):
     def inject_permissions():
         allowed = current_permissions() if session.get('authenticated') else set()
         endpoints = {endpoint for endpoint, module in NAV_ENDPOINT_MODULES.items() if module in allowed}
+        if session.get('authenticated') and current_role() == 'admin':
+            endpoints.add('online_notice')
         return {'allowed_modules': allowed, 'allowed_endpoints': endpoints,
                 'is_super_admin': current_role() == 'admin'}
 
@@ -1580,7 +1712,7 @@ def create_app(config=None):
 
     @app.before_request
     def protect_post():
-        if request.method == 'POST' and request.path != '/vote':
+        if request.method == 'POST' and request.path not in ('/vote', '/admin/cinema/upload'):
             expected = session.get('csrf_token', '')
             received = request.form.get('csrf_token', '')
             if not expected or not hmac.compare_digest(expected, received):
@@ -1592,7 +1724,7 @@ def create_app(config=None):
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers['X-Frame-Options'] = 'DENY'
         response.headers['Referrer-Policy'] = 'no-referrer'
-        response.headers['Content-Security-Policy'] = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+        response.headers['Content-Security-Policy'] = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
         return response
 
     @app.template_filter('date_time')
@@ -1758,15 +1890,29 @@ def create_app(config=None):
         snapshot = monitor.snapshot()
         qwd = snapshot.get('qwd') or {}
         rooms = qwd.get('rooms') or []
+        # 跨服务器节点：主 QWD 统一调度，按服务器聚合
+        node_snapshot = qwd_nodes_snapshot()
+        node_summary = node_snapshot.get('summary') or {}
+        if node_snapshot.get('available'):
+            qwd_rooms = node_summary.get('rooms', len(rooms))
+            qwd_healthy = node_summary.get('healthy')
+            qwd_nodes = node_summary.get('nodes')
+            qwd_servers = node_snapshot.get('servers') or []
+        else:
+            qwd_rooms = len(rooms)
+            qwd_healthy = qwd.get('healthy')
+            qwd_nodes = qwd.get('nodes')
+            qwd_servers = []
         return {
             'summary': summary,
             'recent_users': recent_users,
             'maintenance_mode': maintenance['maintenance_mode'],
             'maintenance_msg': maintenance['maintenance_msg'],
             'official_ok': official_ok,
-            'qwd_rooms': len(rooms),
-            'qwd_healthy': qwd.get('healthy'),
-            'qwd_nodes': qwd.get('nodes'),
+            'qwd_rooms': qwd_rooms,
+            'qwd_healthy': qwd_healthy,
+            'qwd_nodes': qwd_nodes,
+            'qwd_servers': qwd_servers,
             'online_source': '实时在线',
             'monitor': snapshot,
         }
@@ -1847,6 +1993,7 @@ def create_app(config=None):
             'qwd_rooms': payload['qwd_rooms'],
             'qwd_healthy': payload['qwd_healthy'],
             'qwd_nodes': payload['qwd_nodes'],
+            'qwd_servers': payload['qwd_servers'],
             'online_source': payload['online_source'],
             'monitor': payload['monitor'],
         })
@@ -1864,7 +2011,11 @@ def create_app(config=None):
     @app.get('/admin/nodes')
     @login_required
     def nodes_page():
-        return render_template('nodes.html')
+        snapshot = qwd_nodes_snapshot()
+        return render_template('nodes.html',
+                               servers=snapshot.get('servers') or [],
+                               nodes_summary=snapshot.get('summary') or {},
+                               nodes_error=snapshot.get('error'))
 
     @app.get('/admin/api/nodes')
     @login_required
@@ -2529,7 +2680,8 @@ def create_app(config=None):
                 flash('配置已变化，请刷新后重试。', 'error')
                 return redirect(url_for('seasons'))
             params = {key: request.form.get(key, '') for key in ('action', 'selected', 'start', 'end', 'collection', 'enabled')}
-            changed = season_editor.apply(text, **params)
+            params = normalize_season_window(params)
+            changed = apply_season_change(text, params)
             diff = ''.join(difflib.unified_diff(text.splitlines(keepends=True), changed.splitlines(keepends=True), fromfile='当前配置', tofile='拟保存配置'))
             params['source'] = source
             return render_template('season_preview.html', diff=diff, params=params, config_hash=digest,
@@ -2537,6 +2689,56 @@ def create_app(config=None):
         except (OSError, ValueError) as exc:
             flash(str(exc), 'error')
             return redirect(url_for('seasons'))
+
+    def sync_season_ids(selected):
+        match = re.fullmatch(r'season_(\d+)', selected or '')
+        if not match:
+            raise ValueError('赛季 ID 无效')
+        number = int(match.group(1))
+        previous = max(0, number - 1)
+        path = Path(app.config['SEASONS_JSON'])
+        try:
+            backup = path.with_name(path.name + '.backup.' + uuid.uuid4().hex)
+            backup.write_text(path.read_text(encoding='utf-8'), encoding='utf-8')
+        except OSError:
+            pass
+        official_call('season-ids', {'current': number, 'last': previous}, timeout=15)
+        return number, previous
+
+    def apply_season_change(text, params):
+        if params.get('action') != 'select':
+            return season_editor.apply(text, **params)
+        working = text
+        selected = params.get('selected')
+        now = datetime.now(timezone.utc)
+        for item in season_editor.main_windows(working):
+            if item['id'] == selected:
+                continue
+            if item['end'] > now:
+                working = season_editor.apply(working, 'clear', selected=item['id'])
+        return season_editor.apply(working, **params)
+
+    def normalize_season_window(params):
+        if params.get('action') != 'select':
+            return params
+        try:
+            start = datetime.fromisoformat(params.get('start', ''))
+            end = datetime.fromisoformat(params.get('end', ''))
+        except (TypeError, ValueError):
+            return params
+        now = datetime.now(timezone(timedelta(hours=8))).replace(tzinfo=None)
+        if start <= now:
+            duration = end - start
+            if duration.total_seconds() <= 0:
+                duration = timedelta(days=7)
+            start = now + timedelta(minutes=1)
+            end = start + duration
+            adjusted = dict(params)
+            adjusted['start'] = start.strftime('%Y-%m-%dT%H:%M')
+            adjusted['end'] = end.strftime('%Y-%m-%dT%H:%M')
+            flash('开始时间早于当前时间，已自动调整为 1 分钟后，避免客户端不播放开场动画。', 'info')
+            return adjusted
+        return params
 
     @app.post('/admin/seasons/save')
     @login_required
@@ -2546,6 +2748,7 @@ def create_app(config=None):
         if Path(source).name != source or not path.is_file() or path.parent != Path(app.config['EVENT_DIR']).resolve():
             abort(404)
         params = {key: request.form.get(key, '') for key in ('action', 'selected', 'start', 'end', 'collection', 'enabled')}
+        params = normalize_season_window(params)
         try:
             with open(str(path) + '.lock', 'a', encoding='utf-8') as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX)
@@ -2553,7 +2756,7 @@ def create_app(config=None):
                 if not hmac.compare_digest(hashlib.sha256(text.encode()).hexdigest(), request.form.get('config_hash', '')):
                     flash('配置已变化，请重新预览。', 'error')
                     return redirect(url_for('seasons'))
-                updated = season_editor.apply(text, **params)
+                updated = apply_season_change(text, params)
                 if updated == text:
                     flash('配置没有变化。')
                     return redirect(url_for('seasons'))
@@ -2586,6 +2789,16 @@ def create_app(config=None):
                 record_season_reload(path.name, path.stat().st_mtime)
                 app.logger.info('管理员修改季节排期 action=%s selected=%s backup=%s reload_ok=True', params['action'], params['selected'], backup.name)
                 flash('配置已保存并备份，事件引擎已重载。', 'success')
+                if params.get('action') == 'select':
+                    try:
+                        number, previous = sync_season_ids(params.get('selected'))
+                        subprocess.run(['systemctl', 'restart', 'xysky-motd-proxy'], timeout=15, check=False)
+                        flash(f'已同步 seasons.json：current={number} / last={previous}，官方静态数据接口已热更新，代理赛季下发已重置。', 'success')
+                    except (OSError, ValueError, RuntimeError) as exc:
+                        app.logger.exception('同步赛季 ID 失败')
+                        flash(f'seasons.json 同步失败：{exc}', 'error')
+                    else:
+                        app.logger.info('管理员切换赛季 selected=%s current=%s last=%s', params.get('selected'), number, previous)
             else:
                 restored = False
                 try:
@@ -3269,7 +3482,7 @@ def create_app(config=None):
         'daily-refresh': {'label': '刷新每日任务阵容', 'fields': []},
         'event-reload': {'label': '重新加载活动配置', 'fields': []},
         'message-broadcast': {'label': '全服站内消息', 'fields': [
-            field('requestId', '请求 ID（唯一）'), field('subject', '标题'), field('body', '正文', 'textarea'),
+            field('subject', '标题'), field('body', '正文', 'textarea'),
             field('expiresDays', '有效期（天）', 'number', '30')]},
         'messages-status': {'label': '消息已读与领取状态', 'fields': [
             field('userId', '玩家', 'player'), field('limit', '条数', 'number', '50')]},
@@ -3834,6 +4047,140 @@ def create_app(config=None):
             flash('该申请已处理。', 'error')
         return redirect(url_for('ban_requests_page'))
 
+    UUID_RE = re.compile(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')
+
+    def _bind_label(ts):
+        try:
+            return datetime.fromtimestamp(int(ts)).strftime('%Y-%m-%d %H:%M')
+        except (TypeError, ValueError, OverflowError, OSError):
+            return '—'
+
+    def _normalize_binds(raw):
+        if isinstance(raw, str):
+            try:
+                raw = json.loads(raw or '[]')
+            except ValueError:
+                raw = []
+        if not isinstance(raw, list):
+            return []
+        return [b for b in raw if isinstance(b, dict)]
+
+    @app.route('/admin/account-binds', methods=['GET', 'POST'])
+    @login_required
+    def account_binds():
+        query = request.args.get('user_id', '').strip()
+        error = None
+        if request.method == 'POST':
+            action = request.form.get('action', '')
+            redirect_uid = request.form.get('user_id', '').strip() or request.form.get('from_user_id', '').strip()
+            try:
+                if action == 'unbind':
+                    uid = request.form.get('user_id', '').strip()
+                    btype = request.form.get('type', '').strip()
+                    ext = request.form.get('external_id', '').strip()
+                    if not UUID_RE.fullmatch(uid):
+                        raise RuntimeError('玩家 UUID 格式不正确')
+                    if btype not in ('Steam', 'Huawei') or not ext:
+                        raise RuntimeError('绑定信息不完整')
+                    official_call('bind-unbind', {'userId': uid, 'type': btype, 'externalId': ext})
+                    insert_admin_audit(None, uid, current_admin(), 'players', '解绑外部账号',
+                                       {'userId': uid, 'type': btype, 'externalId': ext})
+                    flash(f'已解绑该 UUID 的 {btype} 账号（{ext[:12]}…）。', 'success')
+                    return redirect(url_for('account_binds', user_id=uid))
+                elif action == 'move':
+                    from_uid = request.form.get('from_user_id', '').strip()
+                    to_uid = request.form.get('to_user_id', '').strip()
+                    bind_key = request.form.get('bind_key', '')
+                    if not UUID_RE.fullmatch(from_uid) or not UUID_RE.fullmatch(to_uid):
+                        raise RuntimeError('UUID 格式不正确（需为标准 36 位 UUID）')
+                    if '|' not in bind_key:
+                        raise RuntimeError('请选择要改绑的账号')
+                    btype, ext = bind_key.split('|', 1)
+                    if btype not in ('Steam', 'Huawei') or not ext:
+                        raise RuntimeError('绑定信息不完整')
+                    official_call('bind-move', {'fromUserId': from_uid, 'toUserId': to_uid,
+                                                'type': btype, 'externalId': ext})
+                    insert_admin_audit(None, to_uid, current_admin(), 'players', '改绑外部账号 UUID',
+                                       {'fromUserId': from_uid, 'toUserId': to_uid, 'type': btype, 'externalId': ext})
+                    flash(f'已把 {btype} 账号（{ext[:12]}…）从 {from_uid[:8]}… 改绑到 {to_uid[:8]}…。', 'success')
+                    return redirect(url_for('account_binds', user_id=to_uid))
+                elif action == 'attach':
+                    uid = request.form.get('user_id', '').strip()
+                    btype = request.form.get('type', '').strip()
+                    ext = request.form.get('external_id', '').strip()
+                    alias = request.form.get('alias', '').strip()[:64]
+                    if not UUID_RE.fullmatch(uid):
+                        raise RuntimeError('玩家 UUID 格式不正确')
+                    if btype not in ('Steam', 'Huawei') or not ext:
+                        raise RuntimeError('请填写账号类型与外部账号 ID')
+                    if len(ext) > 128:
+                        raise RuntimeError('外部账号 ID 过长')
+                    official_call('bind-attach', {'userId': uid, 'type': btype, 'externalId': ext, 'alias': alias})
+                    insert_admin_audit(None, uid, current_admin(), 'players', '绑定外部账号',
+                                       {'userId': uid, 'type': btype, 'externalId': ext, 'alias': alias})
+                    flash(f'已把 {btype} 账号（{ext[:12]}…）绑定到该 UUID。', 'success')
+                    return redirect(url_for('account_binds', user_id=uid))
+                else:
+                    raise RuntimeError('未知操作')
+            except RuntimeError as exc:
+                flash(f'操作失败：{exc}', 'error')
+                if redirect_uid:
+                    return redirect(url_for('account_binds', user_id=redirect_uid))
+                return redirect(url_for('account_binds'))
+
+        bindings = []
+        player_name = ''
+        if query:
+            if not UUID_RE.fullmatch(query):
+                error = '玩家 UUID 格式不正确（应形如 11111111-2222-3333-4444-555555555555）。'
+                query = ''
+            else:
+                data, err = official_safe('binds-read', {'userId': query})
+                if err:
+                    error = f'查询失败：{err}'
+                else:
+                    for b in _normalize_binds((data or {}).get('binds')):
+                        bindings.append({
+                            'type': str(b.get('type') or ''),
+                            'external_id': str(b.get('external_id') or ''),
+                            'alias': str(b.get('alias') or ''),
+                            'bound_label': _bind_label(b.get('bound_at')),
+                        })
+                    try:
+                        row = db().execute('SELECT username FROM users WHERE user_id=?', (query,)).fetchone()
+                        player_name = (row['username'] if row else '') or ''
+                    except sqlite3.Error:
+                        player_name = ''
+
+        # 最近绑定（前 100 条扁平显示）
+        recent = []
+        try:
+            all_data, _all_err = official_safe('binds-all', {})
+            flat = []
+            for row in (all_data or {}).get('rows') or []:
+                uid = str(row.get('userId') or '')
+                for b in _normalize_binds(row.get('binds')):
+                    flat.append({'user_id': uid, 'type': str(b.get('type') or ''),
+                                 'external_id': str(b.get('external_id') or ''),
+                                 'alias': str(b.get('alias') or ''),
+                                 'bound_at': int(b.get('bound_at') or 0)})
+            flat.sort(key=lambda r: -int(r.get('bound_at') or 0))
+            names = {}
+            uids = sorted({r['user_id'] for r in flat[:200]})
+            if uids:
+                marks = ','.join('?' * len(uids))
+                for row in db().execute(f'SELECT user_id, username FROM users WHERE user_id IN ({marks})', uids):
+                    names[row['user_id']] = row['username'] or ''
+            for r in flat[:100]:
+                r['username'] = names.get(r['user_id'], '')
+                r['bound_label'] = _bind_label(r.get('bound_at'))
+                recent.append(r)
+        except sqlite3.Error:
+            pass
+
+        return render_template('account_binds.html', query=query, bindings=bindings, player_name=player_name,
+                               recent=recent, error=error)
+
     @app.get('/admin/players')
     @login_required
     def players_list():
@@ -4156,6 +4503,98 @@ def create_app(config=None):
         write_json_file(BULK_LEDGER_FILE, ledger)
         write_json_file(BULK_JOB_FILE, job)
         return job['index'] >= len(job['userIds']), None
+
+    def currency_ws_payload(row):
+        try:
+            rows = json.loads(Path(app.config['CURRENCY_DEFS']).read_text(encoding='utf-8'))['currencies']
+        except (OSError, ValueError, TypeError, KeyError):
+            rows = []
+        payload = {}
+        if not isinstance(row, dict):
+            return payload
+        for item in rows:
+            if not isinstance(item, dict):
+                continue
+            field = item.get('dbField')
+            if not field:
+                continue
+            try:
+                value = int(row.get(field))
+            except (TypeError, ValueError):
+                continue
+            if value >= 0:
+                payload[str(item.get('apiField') or field)] = value
+        return payload
+
+    def dye_catalog():
+        return [row for row in currency_catalog() if row['field'].startswith('color_')]
+
+    @app.route('/admin/dyes', methods=['GET', 'POST'])
+    @login_required
+    def dyes():
+        catalog = dye_catalog()
+        allowed = {row['field'] for row in catalog}
+        result = None
+        pending = None
+        if request.method == 'POST':
+            selected = [field for field in request.form.getlist('fields') if field in allowed]
+            try:
+                amount = int(request.form.get('amount', '99'))
+            except ValueError:
+                amount = 0
+            if not selected:
+                flash('请至少选择一种染料。', 'error')
+            elif not 1 <= amount <= 1000000:
+                flash('数量需在 1 至 1000000 之间。', 'error')
+            elif request.form.get('target') == 'all':
+                if request.form.get('confirm', '').strip() != '全服发放染料':
+                    flash('全服发放请在确认框输入“全服发放染料”。', 'error')
+                else:
+                    try:
+                        offset = max(0, int(request.form.get('offset', '0')))
+                    except ValueError:
+                        offset = 0
+                    data, error = official_safe('grant-currency-all', {
+                        'fields': selected, 'amount': amount, 'offset': offset, 'limit': 50, 'notify': True})
+                    if error:
+                        flash(f'发放失败：{error}', 'error')
+                    else:
+                        result = {'mode': 'all', 'fieldsCount': len(selected), 'amount': amount, **data}
+                        if not data.get('done'):
+                            pending = {'offset': data.get('nextOffset', 0), 'amount': amount,
+                                       'selected': selected}
+            else:
+                user_id = request.form.get('user_id', '').strip()
+                if not user_id:
+                    flash('请填写玩家 ID。', 'error')
+                else:
+                    operations = 0
+                    failures = []
+                    for field in selected:
+                        data, error = official_safe('currency', {
+                            'userId': user_id, 'field': field, 'operation': 'add', 'amount': amount})
+                        if error:
+                            failures.append(f'{field}: {error}')
+                        else:
+                            operations += 1
+                    pushed = False
+                    if operations:
+                        row_data, _row_error = official_safe('currency-read', {'userId': user_id})
+                        payload = currency_ws_payload(row_data) if isinstance(row_data, dict) else {}
+                        if payload:
+                            ws_data, _ws_error = official_safe('ws-send', {
+                                'userId': user_id,
+                                'message': {'type': 'inbox_attachment', 'update_currency': payload}})
+                            pushed = bool(ws_data and ws_data.get('delivered'))
+                        app.logger.info('dye grant user=%s fields=%s amount=%s operations=%s ws_pushed=%s',
+                                        user_id, len(selected), amount, operations, pushed)
+                    result = {'mode': 'single', 'userId': user_id, 'operations': operations,
+                              'failures': failures, 'fieldsCount': len(selected), 'amount': amount,
+                              'pushed': pushed}
+        data, users_error = official_safe('users-all')
+        users = (data or {}).get('rows') or []
+        return render_template('dyes.html', dyes=catalog, users=users, users_error=users_error,
+                               result=result, pending=pending)
 
     @app.route('/admin/economy/bulk', methods=['GET', 'POST'])
     @login_required
@@ -4657,7 +5096,7 @@ def create_app(config=None):
     @app.get('/admin/messages/broadcast')
     @login_required
     def messages_broadcast():
-        return module_page('全服邮件', '向玩家逐人投递站内邮件；同一请求 ID 重复执行不会重复投递。', ops=['message-broadcast'])
+        return module_page('全服邮件', '向玩家逐人投递站内邮件；填写标题、正文和有效期后直接执行即可（系统自动生成批次号，每次执行都会投递一次）。', ops=['message-broadcast'])
 
     @app.get('/admin/messages/status')
     @login_required
@@ -4672,7 +5111,7 @@ def create_app(config=None):
     @app.get('/admin/notify/broadcast')
     @login_required
     def notify_broadcast():
-        return module_page('全服广播', '以系统公告身份向所有在线玩家发送聊天公告。', ops=['system-broadcast'])
+        return module_page('全服广播', '以系统公告身份向所有在线玩家发送聊天公告。', ops=['system-broadcast'], links=[{'label': '改用指令式在线聊天公告', 'url': url_for('online_notice')}] if current_role() == 'admin' else [])
 
     @app.get('/admin/plugins')
     @login_required
@@ -5580,13 +6019,44 @@ def create_app(config=None):
                                total_reports=sum(counts.values()), open_reports=open_reports,
                                page_size=PAGE_SIZE)
 
+    REPORT_MAIL_TEMPLATES = {
+        'resolved': ('举报处理结果', '您好，您的举报已由管理员核实处理，后续我们将持续关注对方的游戏行为，如有违规将严格处理。'),
+        'dismissed': ('举报不成立', '您好，您提交的举报经管理员核查暂不构成违规，本次举报已驳回。感谢您的反馈，如发现新的情况欢迎再次举报。'),
+        'punished': ('举报成功已执行处罚', '您好，您的举报已核实，管理员已对违规玩家执行处罚。感谢您帮助我们维护游戏环境。'),
+    }
+
+    def notify_report_reporter(report_id, reporter_user_id, kind):
+        """通过官方站内信接口通知举报人；同一举报同一种结果只发一次。"""
+        if not reporter_user_id:
+            return '举报人账号为空，未发送邮件通知。'
+        subject, body = REPORT_MAIL_TEMPLATES[kind]
+        message_id = f'report-{report_id}-{kind}'
+        try:
+            result = official_call('message-send', {
+                'requestId': message_id,
+                'toUserId': reporter_user_id,
+                'subject': subject,
+                'body': body,
+                'expiresAt': int(time.time()) + 30 * 86400,
+            }, timeout=6)
+        except RuntimeError as error:
+            if 'UNIQUE constraint' in str(error):
+                return f'举报人此前已收到「{subject}」通知，本次未重复发送。'
+            app.logger.warning('举报结果邮件发送失败 report_id=%s kind=%s error=%s', report_id, kind, error)
+            return f'邮件通知发送失败：{error}'
+        delivered = bool(result.get('delivered')) if isinstance(result, dict) else True
+        if not delivered:
+            return f'举报人此前已收到「{subject}」通知，本次未重复发送。'
+        app.logger.info('举报结果邮件已发送 report_id=%s kind=%s reporter=%s', report_id, kind, reporter_user_id)
+        return f'已向举报人发送「{subject}」邮件。'
+
     @app.post('/admin/reports/<int:report_id>')
     @login_required
     def update_report(report_id):
         action = request.form.get('action')
         if action not in ('resolve', 'dismiss', 'ban'):
             abort(400)
-        report = db().execute('SELECT offender_id, state FROM player_reports WHERE id=?', (report_id,)).fetchone()
+        report = db().execute('SELECT reporter_user_id, offender_id, state FROM player_reports WHERE id=?', (report_id,)).fetchone()
         if report is None:
             abort(404)
         reason = ''
@@ -5597,7 +6067,8 @@ def create_app(config=None):
             except ValueError:
                 hours = 0
             if not reason or len(reason) > 200 or not 1 <= hours <= 8760:
-                abort(400)
+                flash('下发登录限制需要填写 1-200 字的原因，并选择 1-8760 小时的时长。', 'error')
+                return redirect(url_for('reports'))
             if current_role() != 'admin':
                 try:
                     submit_ban_request(report['offender_id'], reason, hours, source='report', source_ref=report_id)
@@ -5632,9 +6103,774 @@ def create_app(config=None):
         insert_admin_audit(None, report['offender_id'], current_admin(), 'moderation', '处理玩家举报',
                            {'report_id': report_id, 'action': action, 'state': decision})
         app.logger.info('管理员处理玩家举报 report_id=%d action=%s decision=%s', report_id, action, decision)
+        mail_kind = 'punished' if action == 'ban' else ('resolved' if decision == 'resolved' else 'dismissed')
+        notice = notify_report_reporter(report_id, report['reporter_user_id'], mail_kind)
         flash(message, 'success')
+        flash(notice, 'info')
         return redirect(url_for('reports'))
 
+
+    # ---------- 影院管理（光遇影院 / 欧若拉场地 / 记忆放映机） ----------
+    CINEMA_MEDIA_ROOT = Path(app.config['CINEMA_MEDIA_ROOT'])
+    CINEMA_PUBLIC_BASE = str(app.config['CINEMA_MEDIA_BASE']).rstrip('/')
+    CINEMA_JOBS_FILE = Path('/opt/xysky-admin/state/cinema_jobs.json')
+    CINEMA_EVENTS_STATE = Path('/opt/xysky-admin/state/cinema_events.json')
+    CINEMA_OFFICIAL_BACKUP = app.config['CINEMA_OFFICIAL_BACKUP']
+    CINEMA_CHANNEL_LABELS = {
+        'cinema': '主厅大屏',
+        'aurora': '峡谷终点（欧若拉场地）',
+        'creator': '创作者厅',
+        'thankyou': '周年感谢放映',
+        'twinribbon': '双子演唱会',
+        'projector_ember_p1': '记忆放映机',
+        'te_ep_1_loop': '光遇影院 · 第一章',
+        'te_ep_2_loop': '光遇影院 · 第二章',
+        'te_ep_3_loop': '光遇影院 · 第三章',
+        'te_ep_4_loop': '光遇影院 · 第四章',
+    }
+
+    CINEMA_EVENT_LABELS = {
+        'halloween_cinema': '万圣节放映',
+        'skyfest2026_awardshowday': '创作者盛典 · 颁奖日',
+        'skyfest2026_postshowday': '创作者盛典 · 后夜场',
+        'skyfest2026_w1': '创作者周 · 第 1 周',
+        'skyfest2026_w2': '创作者周 · 第 2 周',
+        'skyfest2026_w3': '创作者周 · 第 3 周',
+        'aurora_minigame_5': '欧若拉演唱会',
+        'creativehall_loop1': '创作者厅循环',
+        'anniversary_office_video_thankyou': '周年感谢放映',
+        'twinribbon_concert': '双子演唱会',
+        'projector_ember_p1': '记忆放映机',
+        'te_ep_1': '《双星篇》第一章',
+        'te_ep_2': '《双星篇》第二章',
+        'te_ep_3': '《双星篇》第三章',
+        'te_ep_4': '《双星篇》第四章',
+    }
+    CINEMA_VIDEO_CN = {
+        "295filler": "295 秒填充影片",
+        "6yrsofsky": "光遇六周年回顾",
+        "7th_celebration": "七周年庆典影片",
+        "Prop_AP27Projector_p1chapters_cc": "记忆放映机 · 章节合集（含字幕）",
+        "activity_kinetic": "活动展示 · 动感（Kinetic）",
+        "activity_remix": "活动展示 · 混音（Remix）",
+        "activity_tranquil": "活动展示 · 静谧（Tranquil）",
+        "art_of_sky_gallery": "光遇艺术画廊",
+        "artb2_abyss_ashyui": "《光遇艺术设定集 2》· 深渊季（Ashyui）",
+        "artb2_aurora_ashyui": "《光遇艺术设定集 2》· 极光季（Ashyui）",
+        "artb2_enchantment_ashyui": "《光遇艺术设定集 2》· 魔法季（Ashyui）",
+        "artb2_moments_ashyui": "《光遇艺术设定集 2》· 拾光季（Ashyui）",
+        "artb2_prophecy_ashyui": "《光遇艺术设定集 2》· 预言季（Ashyui）",
+        "artb2_revival_ashyui": "《光遇艺术设定集 2》· 复归季（Ashyui）",
+        "artb2_sanctuary_ashyui": "《光遇艺术设定集 2》· 圣岛季（Ashyui）",
+        "artb2_tlp_ashyui": "《光遇艺术设定集 2》· 小王子季（Ashyui）",
+        "artbook_signing": "艺术设定集签售会",
+        "aurora_concert_thank_you": "欧若拉演唱会 · 感谢影片",
+        "awd26Locked*_activity_s31teaser": "创作者盛典 2026 · 第 31 赛季活动预告",
+        "awd26Locked*_show_p1": "创作者盛典 2026 · 主秀上半场（首映）",
+        "awd26Locked*_show_p1_replay": "创作者盛典 2026 · 主秀上半场回放",
+        "awd26Locked*_show_p2": "创作者盛典 2026 · 主秀下半场（首映）",
+        "awd26Locked*_show_p2_replay": "创作者盛典 2026 · 主秀下半场回放",
+        "awd26Locked*_win_a": "创作者盛典 2026 · 获奖作品 A",
+        "awd26Locked*_win_b": "创作者盛典 2026 · 获奖作品 B",
+        "awd26Locked*_win_c": "创作者盛典 2026 · 获奖作品 C",
+        "awd26Locked*_win_d": "创作者盛典 2026 · 获奖作品 D",
+        "awd26Locked*_win_e": "创作者盛典 2026 · 获奖作品 E",
+        "awd26_countdown": "创作者盛典 2026 · 倒计时",
+        "awd26_sel_a": "创作者盛典 2026 · 精选影片 A",
+        "awd26_sel_b": "创作者盛典 2026 · 精选影片 B",
+        "awd26_sel_c": "创作者盛典 2026 · 精选影片 C",
+        "awd26_show_hilite": "创作者盛典 2026 · 精彩集锦",
+        "awd_corner_a": "创作者盛典 · 采访角 A",
+        "awd_corner_b": "创作者盛典 · 采访角 B",
+        "awd_countdown": "创作者盛典 · 倒计时",
+        "awd_countdown_replay": "创作者盛典 · 倒计时回放",
+        "awd_show_p1": "创作者盛典 · 主秀上半场",
+        "awd_show_p1_replay": "创作者盛典 · 主秀上半场回放",
+        "awd_show_p2": "创作者盛典 · 主秀下半场",
+        "awd_show_p2_replay": "创作者盛典 · 主秀下半场回放",
+        "awd_winners_a": "创作者盛典 · 获奖名单 A",
+        "awd_winners_b": "创作者盛典 · 获奖名单 B",
+        "cinema_trailer": "光遇影院 · 宣传片",
+        "cmty_corner_a": "社区角 A",
+        "cmty_corner_b": "社区角 B",
+        "cmty_corner_c": "社区角 C",
+        "cmty_corner_d": "社区角 D",
+        "cocowoll_skyfest_animation": "创作者盛典 · 开场动画（Cocowoll）",
+        "creator_const_a": "创作者群星 A",
+        "creator_const_b": "创作者群星 B",
+        "dev_corner_a": "开发者角 A",
+        "dev_corner_b": "开发者角 B",
+        "dev_corner_c": "开发者角 C",
+        "dev_corner_d": "开发者角 D",
+        "ember_ch_1": "余烬篇 · 第一章",
+        "ember_ch_2": "余烬篇 · 第二章",
+        "ember_ch_3": "余烬篇 · 第三章",
+        "ember_ch_4": "余烬篇 · 第四章",
+        "ember_ch_all": "余烬篇 · 全章合集",
+        "fifth_anniversary_trailer": "光遇五周年 · 宣传片",
+        "history_of_sky_gallery": "光遇历史画廊",
+        "hoc_tcp_logo": "HOC × TGC 标志动画",
+        "jenova_dev_talk": "开发者访谈 · Jenova",
+        "jenova_keynote": "主题演讲 · Jenova",
+        "medpad_ch_1": "光遇影院 · 第一章",
+        "medpad_ch_2": "光遇影院 · 第二章",
+        "medpad_ch_3": "光遇影院 · 第三章",
+        "medpad_ch_4": "光遇影院 · 第四章",
+        "mischief_mayhem": "恶作剧狂欢（万圣节）",
+        "nic_dev_talk": "开发者访谈 · Nic",
+        "recruitment_amelia": "招募短片 · Amelia",
+        "recruitment_dylan": "招募短片 · Dylan",
+        "recruitment_jeremy": "招募短片 · Jeremy",
+        "recruitment_kyle": "招募短片 · Kyle",
+        "recruitment_nick": "招募短片 · Nick",
+        "recruitment_reika": "招募短片 · Reika",
+        "recruitment_sam": "招募短片 · Sam",
+        "recruitment_samantha": "招募短片 · Samantha",
+        "sam_dev_talk": "开发者访谈 · Sam",
+        "studio_stories_a": "工作室故事 A",
+        "studio_stories_b": "工作室故事 B",
+        "yui_dev_talk": "开发者访谈 · Yui"
+    }
+
+    CINEMA_CHANNEL_ORDER = ['cinema', 'aurora', 'thankyou', 'twinribbon', 'creator',
+                            'projector_ember_p1', 'te_ep_1_loop', 'te_ep_2_loop', 'te_ep_3_loop', 'te_ep_4_loop']
+
+    def cinema_channel_label(channel):
+        return CINEMA_CHANNEL_LABELS.get(channel, channel)
+
+    def cinema_event_label(event):
+        return CINEMA_EVENT_LABELS.get(event, event)
+
+    def cinema_video_label(name, custom=False):
+        if custom:
+            return name
+        return CINEMA_VIDEO_CN.get(name, name)
+
+    def cinema_read_json(path, default):
+        try:
+            data = json.loads(Path(path).read_text(encoding='utf-8'))
+            return data if isinstance(data, type(default)) else default
+        except Exception:
+            return default
+
+    def cinema_write_json(path, data):
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + '.tmp')
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
+        os.replace(tmp, path)
+
+    def cinema_video_defs():
+        return official_call('static-read', {'filename': 'video_defs.json'})['data']
+
+    def cinema_write_video_defs(data):
+        current = cinema_video_defs()
+        revision = hashlib.sha256(
+            json.dumps(current, ensure_ascii=False, separators=(',', ':')).encode('utf-8')).hexdigest()
+        return official_call('static-write', {'filename': 'video_defs.json', 'revision': revision, 'data': data})
+
+    def cinema_events_status():
+        try:
+            data = official_call('event-preview-schedule', {})
+            return {e.get('name'): e.get('status') for e in (data.get('events') or [])}
+        except Exception:
+            return {}
+
+    def cinema_event_defined(event_id):
+        events_dir = Path('/opt/xysky/data/events')
+        pattern = re.compile(r'^\s*-\s*id:\s*' + re.escape(event_id) + r'\s*$', re.M)
+        for f in sorted(events_dir.glob('*.yml')):
+            try:
+                if pattern.search(f.read_text(encoding='utf-8')):
+                    return f.name
+            except OSError:
+                continue
+        return ''
+
+    def cinema_activate_event(event_id):
+        now_iso = datetime.now(BEIJING_TZ).strftime('%Y-%m-%dT%H:%M:%S')
+        events_dir = Path('/opt/xysky/data/events')
+        defined_in = cinema_event_defined(event_id)
+        if defined_in == 'cinema_admin.yml':
+            defined_in = ''
+        if defined_in in ('ritual_cycle.yml', 'projectors.yml'):
+            path = events_dir / defined_in
+            text = path.read_text(encoding='utf-8')
+            if not list(events_dir.glob(defined_in + '.bak-cinema-*')):
+                path.with_name(defined_in + '.bak-cinema-' + time.strftime('%Y%m%d-%H%M%S')).write_text(text, encoding='utf-8')
+            pattern = re.compile(
+                r'(  - id: ' + re.escape(event_id) + r'\n)(?:    [^\n]*\n)*?    duration: \d+\n')
+            replacement = f"  - id: {event_id}\n    at: '{now_iso}'\n    duration: 99999999\n"
+            new_text, count = pattern.subn(replacement, text, count=1)
+            if count:
+                path.write_text(new_text, encoding='utf-8')
+                return True, f'已在 {defined_in} 激活 {event_id}'
+            return False, f'{defined_in} 中的 {event_id} 结构无法自动改写，请手工调整'
+        if defined_in:
+            return False, f'{event_id} 已在 {defined_in} 定义，未自动修改'
+        state = cinema_read_json(CINEMA_EVENTS_STATE, {})
+        state[event_id] = now_iso
+        cinema_write_json(CINEMA_EVENTS_STATE, state)
+        lines = [
+            'version: 3', 'baseTime: 1587366000', 'timezone: Asia/Shanghai', 'validWindowSec: 1800',
+            'defaults:', '  duration: 9999999', 'collections:',
+            '- id: cinema_admin', '  title: Cinema Admin', '  enabled: true', '  select:',
+            '    mode: all', '  events:',
+        ]
+        for eid, at in sorted(state.items()):
+            lines += [f'  - id: {eid}', f"    at: '{at}'", '    duration: 99999999']
+        (events_dir / 'cinema_admin.yml').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+        return True, f'已激活 {event_id}'
+
+    def cinema_switch_event(channel, event):
+        """激活某频道的事件，并停用同一频道其它由后台托管的事件，避免同频道多事件同时激活。"""
+        state = cinema_read_json(CINEMA_EVENTS_STATE, {})
+        vd = cinema_video_defs()
+        others = [s.get('event') for s in (vd.get('video_schedule') or [])
+                  if s.get('channel') == channel and s.get('event') and s.get('event') != event]
+        changed = False
+        for other in others:
+            if other in state:
+                state.pop(other, None)
+                changed = True
+        if changed:
+            cinema_write_json(CINEMA_EVENTS_STATE, state)
+            lines = [
+                'version: 3', 'baseTime: 1587366000', 'timezone: Asia/Shanghai', 'validWindowSec: 1800',
+                'defaults:', '  duration: 9999999', 'collections:',
+                '- id: cinema_admin', '  title: Cinema Admin', '  enabled: true', '  select:',
+                '    mode: all', '  events:',
+            ]
+            for eid, at in sorted(state.items()):
+                lines += [f'  - id: {eid}', f"    at: '{at}'", '    duration: 99999999']
+            Path('/opt/xysky/data/events/cinema_admin.yml').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+        ok, message = cinema_activate_event(event)
+        if changed or ok:
+            official_call('event-reload', {}, timeout=15)
+        return ok, message
+
+    def cinema_restore_official():
+        events_dir = Path('/opt/xysky/data/events')
+        backup = Path(CINEMA_OFFICIAL_BACKUP)
+        data = json.loads(backup.read_text(encoding='utf-8'))
+        cinema_write_video_defs(data)
+        candidates = sorted(events_dir.glob('events.yaml.bak-*'))
+        if candidates:
+            (events_dir / 'events.yaml').write_text(candidates[0].read_text(encoding='utf-8'), encoding='utf-8')
+        rc_backups = sorted(events_dir.glob('ritual_cycle.yml.bak-*'))
+        if rc_backups:
+            (events_dir / 'ritual_cycle.yml').write_text(rc_backups[0].read_text(encoding='utf-8'), encoding='utf-8')
+        for name in ('cinema_admin.yml',):
+            try:
+                (events_dir / name).unlink()
+            except FileNotFoundError:
+                pass
+        try:
+            CINEMA_EVENTS_STATE.unlink()
+        except FileNotFoundError:
+            pass
+        official_call('event-reload', {}, timeout=15)
+
+    def cinema_entries_and_videos():
+        vd = cinema_video_defs()
+        status = cinema_events_status()
+        defs = vd.get('video_defs') or []
+        videos = [{
+            'name': v.get('name'),
+            'duration': v.get('duration') or 0,
+            'location': v.get('location') or '',
+            'custom': 'thatgamecompany.com' not in str(v.get('location') or ''),
+            'label': cinema_video_label(v.get('name'), 'thatgamecompany.com' not in str(v.get('location') or '')),
+        } for v in defs]
+        entries = []
+        vmap = {v['name']: v for v in videos}
+        for s in vd.get('video_schedule') or []:
+            ch = s.get('channel') or ''
+            ev = s.get('event') or ''
+            if ch != 'cinema' or ev != 'skyfest2026_w1':
+                continue
+            playlist = list(s.get('playlist') or [])
+            entries.append({
+                'channel': ch, 'event': ev, 'label': cinema_channel_label(ch),
+                'event_label': cinema_event_label(ev),
+                'playlist': playlist,
+                'playlist_labels': [(vmap.get(n) or {}).get('label') or n for n in playlist],
+                'playlist_items': [{'name': n, 'label': (vmap.get(n) or {}).get('label') or n,
+                                    'duration': (vmap.get(n) or {}).get('duration') or 0,
+                                    'custom': bool((vmap.get(n) or {}).get('custom'))} for n in playlist],
+                'loop': bool(s.get('loop')),
+                'status': status.get(ev, 'unknown'), 'active': status.get(ev) == 'active',
+            })
+        order = {name: i for i, name in enumerate(CINEMA_CHANNEL_ORDER)}
+        entries.sort(key=lambda item: (order.get(item['channel'], 99), item['channel'], item['event']))
+        return entries, videos
+
+    def cinema_record_job(slug, **fields):
+        jobs = cinema_read_json(CINEMA_JOBS_FILE, {})
+        entry = jobs.get(slug) if isinstance(jobs.get(slug), dict) else {}
+        entry.update(fields)
+        entry['updatedAt'] = int(time.time())
+        jobs[slug] = entry
+        cinema_write_json(CINEMA_JOBS_FILE, jobs)
+
+    # ---------- 视频审核 / 玩家投稿 ----------
+    CINEMA_SUBMISSIONS_FILE = Path('/opt/xysky-admin/state/cinema_submissions.json')
+    CINEMA_SUBMISSIONS_DIR = Path('/var/www/skyline-home/assets/media/submissions')
+    CINEMA_SUBMIT_MAX_BYTES = int(os.environ.get('CINEMA_SUBMIT_MAX_MB', '100')) * 1024 * 1024
+    CINEMA_SUBMIT_TTL = 86400
+    CINEMA_SUBMIT_TOTAL_MAX = 3 * 1024 * 1024 * 1024
+    CINEMA_SUBMIT_EXTS = ('.mp4', '.mov', '.mkv', '.webm', '.m4v')
+    CINEMA_STATE_LABELS = {'pending': '待审核', 'approved': '已通过', 'rejected': '已拒绝',
+                           'scheduling': '转码中', 'scheduled': '已安排'}
+
+    def cinema_submissions():
+        return cinema_read_json(CINEMA_SUBMISSIONS_FILE, {})
+
+    def cinema_save_submissions(data):
+        cinema_write_json(CINEMA_SUBMISSIONS_FILE, data)
+
+    def cinema_prune_submissions(now=None):
+        import shutil
+        now = now or int(time.time())
+        subs = cinema_submissions()
+        changed = False
+        for sid, rec in list(subs.items()):
+            created = int(rec.get('createdAt') or 0) if isinstance(rec, dict) else 0
+            if not created or now - created >= CINEMA_SUBMIT_TTL:
+                d = CINEMA_SUBMISSIONS_DIR / sid
+                if d.exists():
+                    shutil.rmtree(d, ignore_errors=True)
+                subs.pop(sid, None)
+                changed = True
+        if changed:
+            cinema_save_submissions(subs)
+        return subs
+
+    def cinema_submission_view(rec, jobs_map=None):
+        jobs_map = jobs_map or {}
+        item = dict(rec)
+        item['sizeMB'] = round(int(rec.get('size') or 0) / 1048576, 1)
+        created = int(rec.get('createdAt') or 0)
+        item['createdLabel'] = datetime.fromtimestamp(created, BEIJING_TZ).strftime('%m-%d %H:%M') if created else '—'
+        item['expiresLabel'] = datetime.fromtimestamp(created + CINEMA_SUBMIT_TTL, BEIJING_TZ).strftime('%m-%d %H:%M') if created else '—'
+        item['job'] = jobs_map.get(rec.get('scheduledSlug') or '') or {}
+        return item
+
+    def cinema_status_payload():
+        jobs = cinema_read_json(CINEMA_JOBS_FILE, {})
+        return {'ok': True, 'jobs': jobs, 'now': int(time.time())}
+
+    @app.get('/admin/cinema/status')
+    @login_required
+    def cinema_status():
+        return jsonify(cinema_status_payload())
+
+    def cinema_activate_main_screen():
+        try:
+            return cinema_switch_event('cinema', 'skyfest2026_w1')
+        except RuntimeError as exc:
+            return False, str(exc)
+
+    @app.route('/admin/cinema', methods=['GET', 'POST'])
+    @login_required
+    def cinema_page():
+        if request.method == 'POST':
+            action = request.form.get('action')
+            try:
+                if action == 'assign':
+                    key = request.form.get('schedule', '')
+                    video = request.form.get('video', '')
+                    loop = request.form.get('loop') == '1'
+                    if '|' not in key or not video:
+                        raise RuntimeError('请选择放映频道和影片')
+                    channel, event = key.split('|', 1)
+                    if not re.fullmatch(r'[A-Za-z0-9_.-]{1,64}', channel) or not re.fullmatch(r'[A-Za-z0-9_.-]{1,64}', event):
+                        raise RuntimeError('放映位置参数不合法')
+                    if channel != 'cinema' or event != 'skyfest2026_w1':
+                        raise RuntimeError('仅支持光遇影院主厅大屏（cinema / skyfest2026_w1）')
+                    vd = cinema_video_defs()
+                    if not any(v.get('name') == video for v in (vd.get('video_defs') or [])):
+                        raise RuntimeError('影片不存在')
+                    hit = False
+                    for item in vd.get('video_schedule') or []:
+                        if item.get('channel') == channel and item.get('event') == event:
+                            item['playlist'] = [video]
+                            item['loop'] = loop
+                            hit = True
+                            break
+                    if not hit:
+                        vd.setdefault('video_schedule', []).append({
+                            'channel': channel, 'event': event, 'preshow_seconds': 0,
+                            'playlist': [video], 'loop': loop, 'gap_seconds': 0,
+                            'postshow_seconds': 0, 'silence_please': False,
+                        })
+                    cinema_write_video_defs(vd)
+                    activate_note = ''
+                    try:
+                        _ok, _msg = cinema_switch_event(channel, event)
+                        if _ok:
+                            activate_note = '，并已自动激活放映事件'
+                        else:
+                            activate_note = f'（放映事件未激活：{_msg}）'
+                    except RuntimeError as exc:
+                        activate_note = f'（放映事件未激活：{exc}）'
+                    insert_admin_audit(None, '', current_admin(), 'cinema', '修改影院排期',
+                                       {'channel': channel, 'event': event, 'video': video, 'loop': loop})
+                    flash(f'已把「{cinema_channel_label(channel)} / {cinema_event_label(event)}」的片单改为 {video}{activate_note}。', 'success')
+                elif action in ('playlist_add', 'playlist_remove', 'playlist_move', 'playlist_loop'):
+                    vd = cinema_video_defs()
+                    defs = vd.get('video_defs') or []
+                    names = {v.get('name') for v in defs}
+                    target = None
+                    for item in vd.get('video_schedule') or []:
+                        if item.get('channel') == 'cinema' and item.get('event') == 'skyfest2026_w1':
+                            target = item
+                            break
+                    if target is None:
+                        target = {'channel': 'cinema', 'event': 'skyfest2026_w1', 'preshow_seconds': 0,
+                                  'playlist': [], 'loop': True, 'gap_seconds': 0,
+                                  'postshow_seconds': 0, 'silence_please': False}
+                        vd.setdefault('video_schedule', []).append(target)
+                    playlist = list(target.get('playlist') or [])
+
+                    def _apply_playlist(note):
+                        target['playlist'] = playlist
+                        cinema_write_video_defs(vd)
+                        ok, msg = cinema_activate_main_screen()
+                        tail = '' if ok else f'（放映事件未激活：{msg}）'
+                        insert_admin_audit(None, '', current_admin(), 'cinema', '修改主厅大屏播放列表',
+                                           {'action': action, 'playlist': playlist, 'loop': bool(target.get('loop'))})
+                        flash(f'{note}{tail}', 'success')
+
+                    if action == 'playlist_add':
+                        video = request.form.get('video', '').strip()
+                        if not video:
+                            raise RuntimeError('请选择要添加的影片')
+                        if video not in names:
+                            raise RuntimeError('影片不存在')
+                        if video in playlist:
+                            raise RuntimeError('该影片已在播放列表中')
+                        playlist.append(video)
+                        _apply_playlist(f'已把 {video} 添加到主厅大屏播放列表（当前 {len(playlist)} 部）')
+                    elif action == 'playlist_remove':
+                        if not playlist:
+                            raise RuntimeError('播放列表为空')
+                        try:
+                            idx = int(request.form.get('index', '-1'))
+                        except ValueError:
+                            idx = -1
+                        if not 0 <= idx < len(playlist):
+                            raise RuntimeError('播放列表位置无效')
+                        if len(playlist) <= 1:
+                            raise RuntimeError('播放列表至少保留一部影片，请先添加新影片后再移除')
+                        removed = playlist.pop(idx)
+                        _apply_playlist(f'已从主厅大屏播放列表移除 {removed}（剩余 {len(playlist)} 部）')
+                    elif action == 'playlist_move':
+                        try:
+                            idx = int(request.form.get('index', '-1'))
+                        except ValueError:
+                            idx = -1
+                        direction = request.form.get('dir', '')
+                        if not 0 <= idx < len(playlist):
+                            raise RuntimeError('播放列表位置无效')
+                        swap = idx - 1 if direction == 'up' else (idx + 1 if direction == 'down' else None)
+                        if swap is None:
+                            raise RuntimeError('移动方向无效')
+                        if not 0 <= swap < len(playlist):
+                            raise RuntimeError('已到列表边界，无法继续移动')
+                        playlist[idx], playlist[swap] = playlist[swap], playlist[idx]
+                        _apply_playlist('已调整主厅大屏播放顺序')
+                    else:
+                        target['loop'] = request.form.get('loop') == '1'
+                        _apply_playlist('已保存主厅大屏循环设置')
+                elif action == 'activate':
+                    event_id = request.form.get('event', '').strip()
+                    if not re.fullmatch(r'[A-Za-z0-9_.-]{1,64}', event_id):
+                        raise RuntimeError('事件标识不合法')
+                    if event_id != 'skyfest2026_w1':
+                        raise RuntimeError('仅支持光遇影院主厅大屏放映事件（skyfest2026_w1）')
+                    _sched_entries, _ = cinema_entries_and_videos()
+                    _match = next((e for e in _sched_entries if e['event'] == event_id), None)
+                    if not _match:
+                        raise RuntimeError('该事件不在放映排期中')
+                    ok, message = cinema_switch_event(_match['channel'], event_id)
+                    if ok:
+                        insert_admin_audit(None, '', current_admin(), 'cinema', '激活放映事件', {'event': event_id})
+                    flash(message, 'success' if ok else 'error')
+                elif action == 'delete_video':
+                    import shutil
+                    name = request.form.get('name', '').strip()
+                    vd = cinema_video_defs()
+                    used = [s.get('channel') for s in (vd.get('video_schedule') or []) if name in (s.get('playlist') or [])]
+                    if used:
+                        raise RuntimeError(f'该影片仍在排期中使用（{", ".join(used)}），请先改排期再删除')
+                    vd['video_defs'] = [v for v in (vd.get('video_defs') or []) if v.get('name') != name]
+                    cinema_write_video_defs(vd)
+                    media_dir = CINEMA_MEDIA_ROOT / name
+                    if media_dir.exists():
+                        shutil.rmtree(media_dir, ignore_errors=True)
+                    jobs = cinema_read_json(CINEMA_JOBS_FILE, {})
+                    if jobs.pop(name, None) is not None:
+                        cinema_write_json(CINEMA_JOBS_FILE, jobs)
+                    insert_admin_audit(None, '', current_admin(), 'cinema', '删除自建影片', {'name': name})
+                    flash(f'已删除影片 {name} 及服务器上的视频文件。', 'success')
+                elif action == 'restore':
+                    cinema_restore_official()
+                    insert_admin_audit(None, '', current_admin(), 'cinema', '恢复官方影院', {})
+                    flash('已恢复官方影院视频与排期，并撤销测试活动。', 'success')
+                else:
+                    abort(400)
+            except RuntimeError as exc:
+                flash(f'操作失败：{exc}', 'error')
+            return redirect(url_for('cinema_page'))
+
+        error = None
+        entries, videos, jobs = [], [], []
+        try:
+            entries, videos = cinema_entries_and_videos()
+            jobs_map = cinema_read_json(CINEMA_JOBS_FILE, {})
+            jobs = [{'slug': k, **v} for k, v in jobs_map.items()]
+            jobs.sort(key=lambda j: -int(j.get('updatedAt') or 0))
+        except RuntimeError as exc:
+            error = str(exc)
+        return render_template('cinema.html', error=error, entries=entries, videos=videos, jobs=jobs,
+                               custom_videos=[v for v in videos if v['custom']],
+                               can_schedule=can('cinema'))
+
+    @app.post('/admin/cinema/upload')
+    @login_required
+    def cinema_upload():
+        import subprocess
+        import sys as _sys
+        request.max_content_length = 1024 * 1024 * 1024
+        expected = session.get('csrf_token', '')
+        received = request.form.get('csrf_token', '')
+        if not expected or not hmac.compare_digest(expected, received):
+            abort(400)
+        slug = request.form.get('slug', '').strip().lower()
+        if not re.fullmatch(r'[a-z0-9][a-z0-9_-]{1,40}', slug):
+            flash('影片标识需为 2-41 位小写字母、数字、下划线或短横线。', 'error')
+            return redirect(url_for('cinema_page'))
+        target = 'cinema|skyfest2026_w1'
+        loop = request.form.get('loop') == '1'
+        upload = request.files.get('video')
+        video_url = request.form.get('videoUrl', '').strip()
+        has_file = bool(upload and upload.filename)
+        if not has_file and not video_url:
+            flash('请选择视频文件，或填写视频链接（直链 mp4 / m3u8）。', 'error')
+            return redirect(url_for('cinema_page'))
+        try:
+            vd = cinema_video_defs()
+        except RuntimeError as exc:
+            flash(f'读取影片库失败：{exc}', 'error')
+            return redirect(url_for('cinema_page'))
+        if any(v.get('name') == slug for v in (vd.get('video_defs') or [])):
+            flash('该影片标识已存在，请换一个标识（避免覆盖官方影片）。', 'error')
+            return redirect(url_for('cinema_page'))
+        if target:
+            try:
+                _all_entries, _ = cinema_entries_and_videos()
+                if target not in {f"{e['channel']}|{e['event']}" for e in _all_entries}:
+                    flash('所选放映位置无效，请刷新后重试。', 'error')
+                    return redirect(url_for('cinema_page'))
+            except RuntimeError:
+                pass
+        if target and '|' in target:
+            _t_channel, _t_event = target.split('|', 1)
+            try:
+                cinema_switch_event(_t_channel, _t_event)
+            except RuntimeError:
+                pass
+        if video_url:
+            if not re.match(r'^https?://', video_url):
+                flash('视频链接需以 http:// 或 https:// 开头。', 'error')
+                return redirect(url_for('cinema_page'))
+            if len(video_url) > 800:
+                flash('视频链接过长。', 'error')
+                return redirect(url_for('cinema_page'))
+            if video_url.split('?')[0].lower().endswith('.m3u8'):
+                try:
+                    duration = int(request.form.get('duration') or 60)
+                except ValueError:
+                    duration = 60
+                duration = max(1, min(duration, 86400))
+                vd['video_defs'] = (vd.get('video_defs') or []) + [{
+                    'name': slug, 'duration': duration, 'location': video_url,
+                    'subtitle_base': '', 'has_translations': False}]
+                assigned_note = '（仅加入影片库）'
+                if target and '|' in target:
+                    channel, event = target.split('|', 1)
+                    hit = False
+                    for item in vd.get('video_schedule') or []:
+                        if item.get('channel') == channel and item.get('event') == event:
+                            item['playlist'] = [slug]
+                            item['loop'] = loop
+                            hit = True
+                            break
+                    if not hit:
+                        vd.setdefault('video_schedule', []).append({
+                            'channel': channel, 'event': event, 'preshow_seconds': 0,
+                            'playlist': [slug], 'loop': loop, 'gap_seconds': 0,
+                            'postshow_seconds': 0, 'silence_please': False})
+                    assigned_note = f'（已挂到「{cinema_channel_label(channel)} / {cinema_event_label(event)}」）'
+                cinema_write_video_defs(vd)
+                insert_admin_audit(None, '', current_admin(), 'cinema', '链接挂载影片', {'name': slug, 'url': video_url, 'target': target})
+                flash(f'已登记链接影片 {slug}（HLS 直链，不转码）{assigned_note}。', 'success')
+                return redirect(url_for('cinema_page'))
+            src = video_url
+        else:
+            ext = Path(upload.filename).suffix.lower()
+            if ext not in ('.mp4', '.mov', '.mkv', '.webm', '.m4v', '.avi', '.flv'):
+                flash('仅支持常见视频格式（mp4/mov/mkv/webm/m4v 等）。', 'error')
+                return redirect(url_for('cinema_page'))
+            uploads_dir = Path('/opt/xysky-admin/state/cinema_uploads')
+            uploads_dir.mkdir(parents=True, exist_ok=True)
+            src_path = uploads_dir / f'{slug}-{int(time.time())}{ext}'
+            upload.save(str(src_path))
+            src = str(src_path)
+        cinema_record_job(slug, state='queued', message='排队中…', error='', target=target, loop=loop, updatedAt=int(time.time()), progress=0)
+        job_env = dict(os.environ)
+        job_env['XYSKY_CINEMA_MEDIA_BASE'] = CINEMA_PUBLIC_BASE
+        job_env['XYSKY_CINEMA_MEDIA_ROOT'] = str(CINEMA_MEDIA_ROOT)
+        job_env.setdefault('XYSKY_ADMIN_CONFIG', '/opt/xysky-admin/settings.json')
+        subprocess.Popen(
+            [str(Path(_sys.executable)), '/opt/xysky-admin/cinema_job.py', slug, str(src), target, '1' if loop else '0'],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, env=job_env)
+        flash(f'已开始处理：{slug}（转码完成后自动加入片库并挂到所选频道）。', 'success')
+        return redirect(url_for('cinema_page'))
+
+    @app.route('/admin/mutes', methods=['GET', 'POST'])
+    @login_required
+    def social_mutes():
+        if request.method == 'POST':
+            action = request.form.get('action')
+            user_id = request.form.get('userId', '').strip()
+            manual_id = request.form.get('userIdManual', '').strip()
+            if manual_id:
+                import re as _re
+                if not _re.fullmatch(r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}', manual_id):
+                    flash('完整 UUID 格式不正确，应形如 00000000-0000-0000-0000-000000000000。', 'error')
+                    return redirect(url_for('social_mutes'))
+                user_id = manual_id
+            if action == 'set' and user_id:
+                try:
+                    hours = int(request.form.get('hours', '0'))
+                except ValueError:
+                    hours = 0
+                reason = request.form.get('reason', '').strip()[:200]
+                if not 1 <= hours <= 8760:
+                    flash('禁言时长需为 1 到 8760 小时。', 'error')
+                else:
+                    try:
+                        official_call('mute-set', {'userId': user_id, 'hours': hours, 'reason': reason,
+                                                   'actor': current_admin()})
+                        insert_admin_audit(None, user_id, current_admin(), 'moderation', '禁言玩家',
+                                           {'hours': hours, 'reason': reason})
+                        flash(f'已禁言该玩家 {hours} 小时。', 'success')
+                    except RuntimeError as error:
+                        flash(f'禁言失败：{error}', 'error')
+            elif action == 'clear' and user_id:
+                try:
+                    official_call('mute-clear', {'userId': user_id})
+                    insert_admin_audit(None, user_id, current_admin(), 'moderation', '解除禁言', {})
+                    flash('已解除禁言。', 'success')
+                except RuntimeError as error:
+                    flash(f'解除禁言失败：{error}', 'error')
+            elif action in ('global_on', 'global_off'):
+                enabled = action == 'global_on'
+                try:
+                    official_call('mute-global-set', {'enabled': enabled, 'actor': current_admin()})
+                    insert_admin_audit(None, '', current_admin(), 'moderation',
+                                       '开启全服禁言' if enabled else '关闭全服禁言', {})
+                    flash('已开启全服禁言：全服玩家发言都会被拦截并提示「发送失败，管理员已开启全服禁言」。' if enabled else '已关闭全服禁言。', 'success')
+                except RuntimeError as error:
+                    flash(f'全服禁言操作失败：{error}', 'error')
+            else:
+                abort(400)
+            return redirect(url_for('social_mutes'))
+
+        error = None
+        mutes = []
+        global_mute = None
+        try:
+            data = official_call('mute-list')
+            raw = data.get('mutes') if isinstance(data, dict) else []
+            g = data.get('global') if isinstance(data, dict) else None
+            if isinstance(g, dict) and g.get('enabled'):
+                g_at = int(g.get('at') or 0)
+                global_mute = {
+                    'by': str(g.get('by') or 'admin'),
+                    'at_label': datetime.fromtimestamp(g_at, BEIJING_TZ).strftime('%Y-%m-%d %H:%M') if g_at else '—',
+                }
+            now = int(time.time())
+            names = {}
+            try:
+                for row in db().execute('SELECT user_id, COALESCE(username, \'\') FROM users').fetchall():
+                    names[row[0]] = row[1]
+            except sqlite3.Error:
+                pass
+            for row in raw or []:
+                until = int(row.get('until') or 0)
+                if until and until <= now:
+                    continue
+                mutes.append({
+                    'userId': str(row.get('userId') or ''),
+                    'name': names.get(str(row.get('userId') or ''), '') or '未知玩家',
+                    'until_label': datetime.fromtimestamp(until, BEIJING_TZ).strftime('%Y-%m-%d %H:%M') if until else '永久',
+                    'reason': str(row.get('reason') or ''),
+                    'by': str(row.get('by') or ''),
+                })
+            mutes.sort(key=lambda item: (item['until_label'] == '永久', item['until_label']))
+        except RuntimeError as exc:
+            error = str(exc)
+
+        chat_player = request.args.get('chat', '').strip()[:64]
+        chat_now = ''
+        chat_history, chat_other_recent, chat_error, chat_history_total = [], [], None, 0
+        if chat_player and not re.fullmatch(r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}', chat_player):
+            chat_player = ''
+        if chat_player:
+            archive = chat_archive_db()
+            if archive is None:
+                chat_error = '聊天归档数据库不可用'
+            else:
+                try:
+                    chat_history_total = archive.execute(
+                        'SELECT COUNT(*) FROM chat_archive WHERE sender_id=? OR recipient_id=?',
+                        (chat_player, chat_player)).fetchone()[0]
+                    history_rows = archive.execute(
+                        'SELECT sender_id, recipient_id, channel, level_id, message, sent_at FROM chat_archive '
+                        'WHERE sender_id=? OR recipient_id=? ORDER BY sent_at DESC LIMIT 100',
+                        (chat_player, chat_player)).fetchall()
+                    chat_history = [{
+                        'time': datetime.fromtimestamp(int(r[5] or 0), BEIJING_TZ).strftime('%m-%d %H:%M:%S'),
+                        'sender': str(r[0] or '')[:8], 'recipient': str(r[1] or '')[:8],
+                        'channel': str(r[2] or ''), 'level': str(r[3] or ''), 'message': str(r[4] or ''),
+                        'self': str(r[0] or '') == chat_player,
+                    } for r in history_rows]
+                    now_ts = int(time.time())
+                    recent_rows = archive.execute(
+                        'SELECT sender_id, recipient_id, channel, level_id, message, sent_at FROM chat_archive '
+                        'WHERE sent_at>=? AND sent_at<=? AND sender_id<>? ORDER BY sent_at DESC LIMIT 100',
+                        (now_ts - 600, now_ts, chat_player)).fetchall()
+                    chat_other_recent = [{
+                        'time': datetime.fromtimestamp(int(r[5] or 0), BEIJING_TZ).strftime('%H:%M:%S'),
+                        'sender': str(r[0] or '')[:8], 'recipient': str(r[1] or '')[:8],
+                        'channel': str(r[2] or ''), 'level': str(r[3] or ''), 'message': str(r[4] or ''),
+                    } for r in recent_rows]
+                    chat_now = datetime.fromtimestamp(now_ts, BEIJING_TZ).strftime('%H:%M:%S')
+                except sqlite3.Error as exc:
+                    chat_error = str(exc)
+        players = []
+        try:
+            for row in db().execute("SELECT user_id, COALESCE(username, '') FROM users ORDER BY COALESCE(last_login, 0) DESC LIMIT 300").fetchall():
+                players.append((str(row[0]), (row[1] or '未命名') + ' · ' + str(row[0])[:8]))
+        except sqlite3.Error:
+            pass
+        return render_template('mutes.html', mutes=mutes, error=error, players=players, global_mute=global_mute,
+                               chat_player=chat_player, chat_now=chat_now, chat_history=chat_history,
+                               chat_history_total=chat_history_total, chat_other_recent=chat_other_recent,
+                               chat_error=chat_error)
 
     @app.get('/admin/social')
     @login_required
@@ -5781,4 +7017,12 @@ def create_app(config=None):
             content = '日志暂时不可用。'
         return render_template('logs.html', files=files, selected=selected, lines=lines, content=content)
 
+    from initialize_console import install as install_initializer
+    install_initializer(app, login_required, current_role, current_admin)
+    from dye_console import install as install_forge
+    install_forge(app, login_required, current_role, current_admin)
+    from online_notice import install as install_online_notice
+    install_online_notice(app, login_required, current_role, current_admin, insert_admin_audit)
+    from incidents_console import install as install_incidents
+    install_incidents(app, login_required)
     return app

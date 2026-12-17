@@ -84,6 +84,52 @@ function renderServices(services) {
   });
 }
 
+
+function renderServers(servers) {
+  var list = document.getElementById('overview-servers');
+  if (!list) return;
+  var total = document.getElementById('overview-servers-total');
+  if (total) total.textContent = (servers && servers.length) ? (servers.length + ' 台服务器') : '';
+  while (list.firstChild) list.removeChild(list.firstChild);
+  (servers || []).forEach(function (row) {
+    var healthy = number(row.healthy) - 0;
+    var nodes = number(row.nodes) - 0;
+    var card = document.createElement('article');
+    card.className = 'overview-server' + (healthy === 0 ? ' overview-server--down' : (healthy < nodes ? ' overview-server--warn' : ''));
+    card.setAttribute('data-host', row.host || '');
+
+    var top = document.createElement('div');
+    top.className = 'overview-server__top';
+    var dot = document.createElement('span');
+    dot.className = 'overview-server__dot';
+    dot.setAttribute('aria-hidden', 'true');
+    var host = document.createElement('strong');
+    host.textContent = row.host || '未知';
+    var state = document.createElement('span');
+    state.className = 'overview-server__state';
+    state.textContent = healthy === 0 ? '离线' : (healthy < nodes ? '降级' : '正常');
+    top.appendChild(dot); top.appendChild(host); top.appendChild(state);
+
+    var stats = document.createElement('dl');
+    stats.className = 'overview-server__stats';
+    [['节点', healthy + '/' + nodes], ['房间', number(row.rooms)], ['玩家', number(row.players)], ['容量', number(row.capacity)]]
+      .forEach(function (pair) {
+        var wrap = document.createElement('div');
+        var dt = document.createElement('dt'); dt.textContent = pair[0];
+        var dd = document.createElement('dd'); dd.textContent = pair[1];
+        wrap.appendChild(dt); wrap.appendChild(dd); stats.appendChild(wrap);
+      });
+
+    card.appendChild(top); card.appendChild(stats); list.appendChild(card);
+  });
+  if (!(servers || []).length) {
+    var empty = document.createElement('p');
+    empty.className = 'monitor-empty';
+    empty.textContent = '暂无节点数据';
+    list.appendChild(empty);
+  }
+}
+
 function render(data) {
   var summary = data.summary || {};
   var monitor = data.monitor || {};
@@ -117,6 +163,7 @@ function render(data) {
   setText('overview-rx', rate(network.rx_bytes_per_second));
   setText('overview-tx', rate(network.tx_bytes_per_second));
   setText('overview-uptime', duration(host.uptime_seconds));
+  renderServers(data.qwd_servers);
   setText('overview-errors', faults.available ? number(faults.error_count) : '—');
   setText('overview-auth', faults.available ? number(faults.authorization_count) : '—');
 

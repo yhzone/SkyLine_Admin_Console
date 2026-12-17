@@ -18,6 +18,7 @@ TEMPLATES = (
     'chat_commands_checkin.json',
     'motd.json',
     'build_version.json',
+    'chat_mute.json',
 )
 
 

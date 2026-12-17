@@ -1,0 +1,54 @@
+{% extends 'base.html' %}
+{% block title %}异常历史{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{url_for('static',filename='initialize.css',v='210')}}"><link rel="stylesheet" href="{{url_for('static',filename='incidents.css',v='1')}}">{% endblock %}
+{% block content %}
+<div class="page-stack init-panel">
+  <section class="page-intro">
+    <div><p class="eyebrow">INCIDENTS · 只读</p><h1>异常历史</h1><p class="page-intro__description">账号服务退出、原因与恢复耗时。数据来自 systemd 日志与致命日志，不改动服务。</p></div>
+    <a class="button button--outline" href="{{url_for('incidents_page')}}">刷新</a>
+  </section>
+  {% if not data.available %}<div class="flash flash--error" role="alert">暂时读不到 systemd 日志，以下数据可能不完整。</div>{% endif %}
+  <div class="init-totals">
+    <div class="panel"><span>今天异常</span><strong>{{data.today_count}}</strong></div>
+    <div class="panel"><span>今天累计中断</span><strong>{{data.today_downtime}}</strong></div>
+    <div class="panel"><span>平均恢复</span><strong>{{data.average_recovery}}</strong></div>
+    <div class="panel"><span>近 7 天异常</span><strong>{{data.error_count}}</strong></div>
+  </div>
+  <div class="init-cols">
+    <section class="panel"><h2>最近一次</h2>
+      {% if data.last_incident %}
+      <p>{{data.last_incident.at_ts|date_time}} · {{data.last_incident.reason}}{% if data.last_incident.kind != 'manual' %}（退出码 {{data.last_incident.code}}）{% endif %}</p>
+      <p>恢复耗时 {{data.last_recovery}}{% if data.last_incident.recovered %} · 恢复于 {{data.last_incident.recovered_ts|date_time}}（{{data.last_incident.basis}}）{% endif %}</p>
+      {% if data.last_incident.detail %}<p>细节：{{data.last_incident.detail}}</p>{% endif %}
+      {% if data.last_error and data.last_incident.kind == 'manual' %}<p>最近一次异常：{{data.last_error.at_ts|date_time}} · {{data.last_error.reason}}（退出码 {{data.last_error.code}}）</p>{% endif %}
+      {% else %}<p>近 7 天没有异常退出。</p>{% endif %}
+    </section>
+    <section class="panel"><h2>退出原因分布</h2>
+      <div class="incident-reasons">
+      {% for reason,count in data.reasons %}<div class="incident-reason"><span>{{reason}}</span><strong>{{count}} 次</strong></div>{% else %}<p>暂无记录。</p>{% endfor %}
+      </div>
+      <p>退出码：87 启动授权失败 · 88 授权心跳失败 · 90 签名校验 · 96 可执行文件哈希 · 97/99 加载完整性。</p>
+    </section>
+  </div>
+  <section class="panel"><h2>近 7 天每日次数</h2>
+    <div class="incident-days">
+    {% for day in data.daily %}
+      <div class="incident-day">
+        <span class="incident-day__label">{{day.label}}</span>
+        <span class="incident-day__text">{{day.count}} 次 · {% if day.downtime %}{% if day.downtime < 60 %}中断约 {{day.downtime|round(0)|int}} 秒{% else %}中断约 {{(day.downtime/60)|round(1)}} 分钟{% endif %}{% else %}无中断{% endif %}</span>
+        <span class="incident-day__track"><i class="incident-bar" data-width="{{day.width}}"></i></span>
+      </div>
+    {% endfor %}
+    </div>
+    <p>条形长度按当周最高次数等比缩放；中断时间按退出到服务重新就绪累计，不含人工维护。</p>
+  </section>
+  <section class="panel"><h2>最近 {{data.records|length}} 次退出</h2>
+    <table class="incident-table"><thead><tr><th>时间</th><th>类型</th><th>原因</th><th>恢复耗时</th></tr></thead><tbody>
+    {% for row in data.records %}
+      <tr><td>{{row.at_ts|date_time}}</td><td>{{'人工重启' if row.kind=='manual' else '异常退出'}}</td><td>{{row.reason}}{% if row.detail %}<br><small>{{row.detail}}</small>{% endif %}</td><td>{{(row.seconds|round(1)) ~ ' 秒' if row.seconds is not none else '未记录'}}<br><small>{{row.basis}}</small></td></tr>
+    {% else %}<tr><td colspan="4">暂无记录。</td></tr>{% endfor %}
+    </tbody></table>
+    <p>恢复耗时以应用日志出现「XYSky Server ok」为准，即真正可对外服务；找不到应用日志时回退到 systemd 启动时间并标注「服务进程」。7 天窗口可能包含升级到官方 rc9 之前的历史记录。</p>
+  </section>
+</div>
+{% endblock %}

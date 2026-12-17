@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 {% block title %}节点管理{% endblock %}
-{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static', filename='nodes.css', v='20261207-apple2') }}">{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static', filename='nodes.css', v='20261214-unify') }}">{% endblock %}
 {% block content %}
 <div class="page-stack nodes-page" data-nodes-endpoint="{{ url_for('nodes_data') }}" data-merge-endpoint="{{ url_for('nodes_merge') }}">
   <input type="hidden" id="nodes-csrf" value="{{ csrf_token() }}">
@@ -18,12 +18,42 @@
     </div>
   </section>
 
-  <section class="nodes-summary" aria-label="节点汇总">
-    <article class="nodes-summary__chip nodes-summary__chip--total"><span>节点总数</span><strong id="nodes-total">—</strong></article>
-    <article class="nodes-summary__chip nodes-summary__chip--ok"><span>健康节点</span><strong id="nodes-healthy">—</strong></article>
-    <article class="nodes-summary__chip"><span>房间总数</span><strong id="nodes-rooms">—</strong></article>
-    <article class="nodes-summary__chip"><span>当前玩家</span><strong id="nodes-players">—</strong></article>
-    <article class="nodes-summary__chip"><span>总容量</span><strong id="nodes-capacity">—</strong></article>
+  <section class="panel monitor-panel" id="cross_server_summary" aria-labelledby="nodes-servers-title">
+    <div class="panel__header">
+      <div>
+        <p class="section-kicker">SERVERS</p>
+        <h2 id="nodes-servers-title">跨服务器节点</h2>
+        <p class="panel__subtitle">主 QWD 统一调度所有服务器；按 UDP 服务器聚合节点、房间与玩家。</p>
+      </div>
+      {% if servers %}<p class="panel__subtitle server-overview__total">{{ servers|length }} 台服务器 · {{ nodes_summary.nodes or 0 }} 个节点</p>{% endif %}
+    </div>
+    {% if nodes_error %}
+    <p class="monitor-empty">QWD 数据不可用：{{ nodes_error }}</p>
+    {% elif servers %}
+    <div class="server-grid">
+      {% for row in servers %}
+      {% set ratio = (row.players / row.capacity * 100) if row.capacity else 0 %}
+      <article class="server-card{% if row.healthy == 0 %} server-card--down{% elif row.healthy < row.nodes %} server-card--warn{% endif %}">
+        <div class="server-card__top">
+          <span class="server-card__dot" aria-hidden="true"></span>
+          <strong class="server-card__host">{{ row.host }}</strong>
+          <span class="server-card__state">{% if row.healthy == 0 %}离线{% elif row.healthy < row.nodes %}降级{% else %}正常{% endif %}</span>
+        </div>
+        <dl class="server-card__stats">
+          <div><dt>节点</dt><dd>{{ row.healthy }}<span>/{{ row.nodes }}</span></dd></div>
+          <div><dt>房间</dt><dd>{{ row.rooms }}</dd></div>
+          <div><dt>玩家</dt><dd>{{ row.players }}</dd></div>
+        </dl>
+        <div class="server-card__bar" role="img" aria-label="玩家占用 {{ '%.0f'|format(ratio) }}%">
+          <span style="width: {{ '%.1f'|format(ratio if ratio <= 100 else 100) }}%"></span>
+        </div>
+        <p class="server-card__foot">容量 {{ row.capacity }} · 占用 {{ '%.0f'|format(ratio) }}%</p>
+      </article>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="monitor-empty">暂无节点数据。</p>
+    {% endif %}
   </section>
 
   <section class="panel monitor-panel" aria-labelledby="nodes-table-title">
@@ -59,5 +89,5 @@
     <p id="merge-status" class="nodes-merge__status" role="status">等待节点数据。</p>
   </section>
 </div>
-<script src="{{ url_for('static', filename='nodes.js', v='20261207-apple2') }}" defer></script>
+<script src="{{ url_for('static', filename='nodes.js', v='20261214-unify') }}" defer></script>
 {% endblock %}

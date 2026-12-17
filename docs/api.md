@@ -61,6 +61,9 @@ X-Admin-Actor: <operator name>
 | `static-read` | 读取白名单静态数据文件 |
 | `daily-config` | 每日任务配置 |
 | `behavior-player` | 玩家近 7 天行为事件、分类权重与案件状态 |
+| `mute-list` | 单人禁言列表与全服禁言状态 |
+| `binds-read` | 读取指定 UUID 的 Steam / 华为绑定 |
+| `binds-all` | 所有玩家的 Steam / 华为绑定记录 |
 
 ### 3.2 写入
 
@@ -69,6 +72,7 @@ X-Admin-Actor: <operator name>
 | `username` | 修改玩家名称 |
 | `currency` | 修改货币 |
 | `currency-zero-all` | 维护动作：通过官方 Repository 将全部玩家所有货币归零 |
+| `dye-zero-all` | 维护动作：清空全部玩家 `color_*` 染料字段并保存备份，其他货币不变 |
 | `unlock` | 发放解锁项 |
 | `consumable` | 发放消耗品 |
 | `buff` | 添加 Buff |
@@ -78,14 +82,20 @@ X-Admin-Actor: <operator name>
 | `outfit-save` | 保存外观，使用官方 JSON 字符串参数 |
 | `userdata-save` | 保存较新的玩家存档 |
 | `friend-operation` | 屏蔽、解除屏蔽、移除或恢复好友 |
+| `bind-unbind` | 解绑某个 UUID 上的 Steam / 华为账号 |
+| `bind-move` | 把 Steam / 华为账号改绑到另一个 UUID（外部账号不变） |
+| `bind-attach` | 把未绑定的 Steam / 华为账号绑定到指定 UUID |
 | `infractions-summary` | 处罚统计、封禁中账号和明细 |
 | `infraction-create` / `infraction-revoke` | 创建或撤销处罚 |
 | `social-comments` | 切换动态评论 |
 | `message-send` | 单条玩家消息 |
 | `message-broadcast` | 全服消息 |
 | `message-update` / `message-delete` | 更新或删除消息 |
+| `mute-set` / `mute-clear` | 设置或解除单人禁言 |
+| `mute-global-set` | 开启或关闭全服禁言 |
 | `quest-update` | 修改任务进度；可同时传 `progress`、`status`、`userData` |
 | `daily-config` / `daily-refresh` | 更新或刷新每日任务 |
+| `season-ids` | 写入 `seasons.json` 的当前与上一赛季 ID |
 | `behavior-flag` | 人工标记疑似异常行为，写入行为库并进入待审核队列 |
 | `event-write` / `event-reload` | 写入或重载活动文档 |
 | `static-write` | 写入白名单静态文件，要求 revision 指纹 |
@@ -129,6 +139,8 @@ curl -sS \
 ## 5. 幂等与限制
 
 - 单条消息使用 `requestId` 作为消息 ID；重复提交不会重复投递。
+- 全服消息 `message-broadcast` 可省略 `requestId`，由桥接自动生成批次号。
+- 同一外部账号（Steam / 华为）只能绑定一个 UUID；换绑时外部账号与其绑定时间保持不变。
 - 静态数据写入必须携带当前 `revision`，避免覆盖并发修改。
 - 批量动作单次最多处理 50 个玩家。
 - 玩家 ID、消息文本、数组长度和数值范围均在插件侧校验。

@@ -10,6 +10,7 @@
     <div><span class="section-kicker">PLUGIN HOST</span><strong>账号服务</strong><span class="panel__subtitle">{{ '运行中，可加载插件' if service_active else '服务异常，插件不可用' }}</span></div>
     <span class="status {{ 'status--positive' if service_active else 'status--negative' }}"><span class="status__dot"></span>{{ '服务正常' if service_active else '服务异常' }}</span>
   </section>
+  <section class="panel plugin-summary"><div><span class="section-kicker">AP25 · 彩染季</span><strong>新玩家初始化</strong><span class="panel__subtitle">自动规则、老玩家补齐和执行记录</span></div><a class="button button--outline" href="{{ url_for('initialize_players') }}">进入管理</a></section>
   <section class="plugin-list" aria-label="官方插件列表">
     {% for plugin in plugins %}
     <details class="plugin-card" {% if plugin.loaded or (plugin.name == 'wax-yield' and plugin.enabled) %}open{% endif %}>

@@ -1,0 +1,308 @@
+/* 禁言 / 影院管理页：表头与单元格垂直对齐、行高一致、长内容自动换行、移动端卡片化 */
+.mutes-page .filter-grid { align-items: end; }
+.mutes-page .filter-grid .field { min-width: 0; }
+.mutes-page .filter-grid .field label {
+  display: block;
+  min-height: 18px;
+  line-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mutes-page .filter-grid .filter-actions { align-self: end; }
+.mutes-page .filter-grid .filter-actions .button { min-height: 34px; }
+
+.mutes-page .monitor-table th {
+  vertical-align: middle;
+  height: 34px;
+  padding: 8px 10px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.mutes-page .monitor-table td {
+  vertical-align: middle;
+  padding: 10px;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.mutes-page .monitor-table td.cell-nowrap,
+.mutes-page .monitor-table td.actions-cell {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.mutes-page .monitor-table td.cell-wrap {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* 影院排期操作 */
+.mutes-page .cinema-assign-form { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.mutes-page .cinema-assign-form select {
+  max-width: 190px;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  color: var(--ink);
+  background: var(--surface);
+  font-size: 12px;
+}
+.mutes-page .cinema-loop { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.mutes-page .cinema-assign-form + form { display: inline-block; margin-left: 6px; }
+.mutes-page .cinema-loop input { min-height: 0; width: auto; }
+
+/* 当前禁言列表 */
+.mutes-page .mutes-table { table-layout: fixed; min-width: 760px; }
+.mutes-page .mutes-table th:nth-child(1), .mutes-page .mutes-table td:nth-child(1) { width: 110px; }
+.mutes-page .mutes-table th:nth-child(2), .mutes-page .mutes-table td:nth-child(2) { width: 300px; }
+.mutes-page .mutes-table th:nth-child(3), .mutes-page .mutes-table td:nth-child(3) { width: 140px; }
+.mutes-page .mutes-table th:nth-child(5), .mutes-page .mutes-table td:nth-child(5) { width: 80px; }
+.mutes-page .mutes-table th:nth-child(6), .mutes-page .mutes-table td:nth-child(6) { width: 84px; }
+.mutes-page .mutes-table td.actions-cell .button { width: 100%; }
+
+/* 聊天归档表：时间列等宽、内容列自适应换行 */
+.mutes-page .chat-table { table-layout: fixed; min-width: 760px; }
+.mutes-page .chat-table col.col-time { width: 92px; }
+.mutes-page .chat-table col.col-user { width: 88px; }
+.mutes-page .chat-table col.col-channel { width: 68px; }
+.mutes-page .chat-table col.col-level { width: 92px; }
+.mutes-page .chat-table col.col-message { width: auto; }
+.mutes-page .chat-table td.cell-nowrap { overflow: hidden; text-overflow: ellipsis; }
+
+.mutes-page .chat-summary { margin: 10px 0 6px; }
+.mutes-page .chat-subhead { margin-top: 18px; }
+.mutes-page .chat-table-wrap { margin-top: 4px; }
+.mutes-page .monitor-empty { margin: 10px 0 2px; }
+
+/* 移动端：单列表单 + 表格卡片化，避免横向滚动 */
+@media (max-width: 760px) {
+  .mutes-page .panel { padding: 12px; }
+  .mutes-page .panel:has(> form.filter-grid):has(> .panel__header) {
+    display: block;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px;
+  }
+  .mutes-page .panel:has(> form.filter-grid):has(> .panel__header) > .panel__header {
+    display: block;
+    margin-bottom: 10px;
+  }
+  .mutes-page .panel:has(> form.filter-grid):has(> .panel__header) .section-kicker,
+  .mutes-page .panel:has(> form.filter-grid):has(> .panel__header) .panel__subtitle { display: block; }
+  .mutes-page .panel:has(> form.filter-grid):has(> .panel__header) h2 {
+    margin: 2px 0 0;
+    color: var(--ink);
+    font-size: 16px;
+    font-weight: 640;
+  }
+  .mutes-page .panel:has(> form.filter-grid) > form.filter-grid { grid-template-columns: minmax(0, 1fr); }
+  .mutes-page .filter-grid .field label { white-space: normal; overflow: visible; text-overflow: clip; }
+  .mutes-page .filter-grid .filter-actions { justify-self: stretch; }
+  .mutes-page .filter-grid .filter-actions .button { width: 100%; }
+  .mutes-page .cinema-assign-form { width: 100%; justify-content: flex-end; }
+  .mutes-page .cinema-assign-form select { flex: 1 1 120px; max-width: none; }
+
+  .mutes-page .monitor-table-wrap { overflow-x: visible; }
+  .mutes-page .mutes-table,
+  .mutes-page .chat-table,
+  .mutes-page .monitor-table { display: block; min-width: 0; table-layout: auto; }
+  .mutes-page .monitor-table thead { display: none; }
+  .mutes-page .monitor-table tbody { display: block; }
+  .mutes-page .monitor-table tr {
+    display: block;
+    margin: 10px 10px 0;
+    padding: 6px 0;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface);
+  }
+  .mutes-page .monitor-table tbody tr:last-child { margin-bottom: 10px; }
+  .mutes-page .monitor-table td {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    width: auto !important;
+    padding: 6px 12px !important;
+    border: 0;
+    text-align: right;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  .mutes-page .monitor-table td::before {
+    content: attr(data-label);
+    flex: 0 0 auto;
+    max-width: 42%;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.5;
+    text-align: left;
+  }
+  .mutes-page .monitor-table td:not([data-label])::before,
+  .mutes-page .monitor-table td[data-label=""]::before { content: none; }
+  .mutes-page .monitor-table td[data-label="内容"],
+  .mutes-page .monitor-table td[data-label="原因"],
+  .mutes-page .monitor-table td[data-label="当前片单"],
+  .mutes-page .monitor-table td[data-label="说明"],
+  .mutes-page .monitor-table td[data-label="地址"] { display: block; text-align: left; }
+  .mutes-page .monitor-table td[data-label="内容"]::before,
+  .mutes-page .monitor-table td[data-label="原因"]::before,
+  .mutes-page .monitor-table td[data-label="当前片单"]::before,
+  .mutes-page .monitor-table td[data-label="说明"]::before,
+  .mutes-page .monitor-table td[data-label="地址"]::before { display: block; max-width: none; margin-bottom: 2px; }
+  .mutes-page .monitor-table td.actions-cell { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+  .mutes-page .monitor-table td.actions-cell form { width: 100%; }
+  .mutes-page .monitor-table td.actions-cell .button { width: 100%; }
+}
+
+/* 影院管理：状态概览 + 转码进度 + 移动端优化 */
+.mutes-page .cinema-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.mutes-page .cinema-stat { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); }
+.mutes-page .cinema-stat__label { color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .02em; }
+.mutes-page .cinema-stat__value { color: var(--ink); font-size: 18px; font-weight: 680; line-height: 1.25; overflow-wrap: anywhere; }
+.mutes-page .cinema-stat__value--ok { color: var(--success-text, #1e7d4f); }
+.mutes-page .cinema-stat__value--warn { color: var(--warning-text, #b06f0a); }
+.mutes-page .cinema-stat__hint { color: var(--faint); font-size: 11px; overflow-wrap: anywhere; }
+.mutes-page .cinema-upload-link { margin: 0 0 10px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.mutes-page .cinema-upload-link a { color: var(--accent); }
+.mutes-page .job-progress { display: inline-block; width: 96px; max-width: 100%; height: 6px; margin-right: 6px; border-radius: 999px; background: var(--line); overflow: hidden; vertical-align: middle; }
+.mutes-page .job-progress__bar { display: block; width: 0; height: 100%; border-radius: 999px; background: var(--accent); transition: width .35s ease; }
+.mutes-page .job-state { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--fill); color: var(--muted); }
+.mutes-page .job-state--running, .mutes-page .job-state--queued { color: var(--accent); background: var(--accent-soft, rgba(47, 111, 237, .12)); }
+.mutes-page .job-state--done { color: var(--success-text, #1e7d4f); background: rgba(30, 125, 79, .14); }
+.mutes-page .job-state--failed { color: var(--danger-text, #c0392b); background: rgba(192, 57, 43, .12); }
+.mutes-page .cinema-page .panel:has(> .monitor-table-wrap) { overflow: hidden; }
+@media (max-width: 760px) {
+  .mutes-page.cinema-page .page-stack { gap: 12px; }
+  .mutes-page .cinema-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .mutes-page .cinema-stat { padding: 10px 12px; }
+  .mutes-page .cinema-stat__value { font-size: 16px; }
+  .mutes-page .job-progress { width: 100%; margin: 0 0 4px; }
+  .mutes-page .panel__header { margin-bottom: 8px; }
+  .mutes-page .cinema-assign-form { justify-content: stretch; }
+  .mutes-page .cinema-assign-form select { flex: 1 1 100%; width: 100%; max-width: none; }
+  .mutes-page .cinema-assign-form .cinema-loop { flex: 1 1 auto; }
+  .mutes-page .cinema-assign-form .button { flex: 1 1 auto; }
+  .mutes-page .review-card { padding: 10px; }
+  .mutes-page .review-video { max-height: 220px; }
+}
+
+/* 防止投稿预览视频/卡片撑出移动端屏幕 */
+.mutes-page .page-stack > * { min-width: 0; }
+.mutes-page .panel { min-width: 0; }
+.mutes-page .review-list, .mutes-page .review-card { min-width: 0; max-width: 100%; }
+.mutes-page .review-card__head > div, .mutes-page .review-actions, .mutes-page .review-inline { min-width: 0; }
+.mutes-page .review-video { display: block; width: 100%; max-width: 100%; height: auto; max-height: 320px; min-width: 0; border-radius: 8px; background: #000; object-fit: contain; }
+.mutes-page .review-card { overflow: hidden; }
+
+/* 视频审核页：移动端卡片、筛选页签、预览容器 */
+.mutes-page .review-tabs { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 4px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.mutes-page .review-tabs::-webkit-scrollbar { display: none; }
+.mutes-page .review-tabs a { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 13px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; font-weight: 600; text-decoration: none; background: var(--surface); white-space: nowrap; }
+.mutes-page .review-tabs a.is-active { color: var(--accent); border-color: var(--accent); background: var(--accent-soft, rgba(47, 111, 237, .1)); }
+.mutes-page .review-tabs .count { font-size: 11px; font-weight: 700; opacity: .78; }
+.mutes-page .review-meta-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; }
+.mutes-page .review-meta-grid div { min-width: 0; }
+.mutes-page .review-meta-grid span { display: block; color: var(--faint); font-size: 11px; }
+.mutes-page .review-meta-grid strong { display: block; color: var(--ink); font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+.mutes-page .review-video-wrap { display: flex; align-items: center; justify-content: center; aspect-ratio: 16 / 9; max-height: 260px; border-radius: 8px; overflow: hidden; background: #000; }
+.mutes-page .review-video-wrap video.review-video { display: block; width: 100%; height: 100%; max-width: 100%; max-height: none; border-radius: 0; background: transparent; object-fit: contain; }
+.mutes-page .review-review-form { display: grid; gap: 8px; width: 100%; }
+.mutes-page .review-reason { width: 100%; min-height: 38px; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 8px; color: var(--ink); background: var(--surface); font-size: 13px; }
+.mutes-page .review-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+.mutes-page .review-buttons .button { flex: 1 1 120px; }
+.mutes-page .review-actions { margin-top: 4px; }
+.mutes-page .review-actions > * { min-width: 0; }
+.mutes-page .review-delete-form .button { color: var(--muted); }
+@media (max-width: 760px) {
+  .mutes-page.review-page .page-intro h1 { font-size: 20px; }
+  .mutes-page.review-page .page-intro__description { font-size: 12px; line-height: 1.55; }
+  .mutes-page.review-page .panel { padding: 12px; }
+  .mutes-page .review-card { gap: 8px; padding: 12px; }
+  .mutes-page .review-card__head { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .mutes-page .review-time { font-size: 11px; }
+  .mutes-page .review-video-wrap { max-height: 200px; }
+  .mutes-page .review-actions { display: grid; gap: 8px; }
+  .mutes-page .review-actions form, .mutes-page .review-actions .review-inline { display: block; width: 100%; }
+  .mutes-page .review-actions .button { width: 100%; }
+  .mutes-page .review-buttons { flex-direction: column; }
+  .mutes-page .review-buttons .button { flex: 1 1 auto; width: 100%; }
+}
+
+/* 影院一键切换 */
+.mutes-page .cinema-switch-form { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.mutes-page .cinema-switch-form .field { flex: 1 1 220px; min-width: 0; }
+.mutes-page .cinema-switch-form select { width: 100%; min-height: 38px; padding: 7px 10px; border: 1px solid var(--line-strong); border-radius: 8px; color: var(--ink); background: var(--surface); font-size: 13px; }
+.mutes-page .cinema-switch-form .cinema-loop { min-height: 38px; }
+.mutes-page .cinema-switch-form .button { min-height: 38px; }
+@media (max-width: 760px) {
+  .mutes-page .cinema-switch-form { flex-direction: column; align-items: stretch; }
+  .mutes-page .cinema-switch-form .field { flex: 1 1 auto; }
+  .mutes-page .cinema-switch-form .button { width: 100%; }
+}
+
+/* 影院卡片文字换行：移动端事件名/状态不再撑出屏幕 */
+@media (max-width: 760px) {
+  .mutes-page .monitor-table td.cell-nowrap,
+  .mutes-page .monitor-table td.actions-cell {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    flex-wrap: wrap;
+    row-gap: 2px;
+    min-width: 0;
+  }
+  .mutes-page .monitor-table td.cell-nowrap > *,
+  .mutes-page .monitor-table td.actions-cell > * { min-width: 0; max-width: 100%; }
+  .mutes-page .monitor-table td.cell-nowrap .monitor-endpoint__host { white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
+}
+
+/* 影院主厅大屏卡片：事件名/状态分行换行，避免移动端溢出 */
+.mutes-page .cinema-cell-lines { display: block; min-width: 0; max-width: 100%; }
+.mutes-page .cinema-cell-lines strong { display: block; font-weight: 600; }
+.mutes-page .cinema-cell-lines .monitor-endpoint__host { display: block; white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
+@media (max-width: 760px) {
+  .mutes-page .monitor-table td.cinema-loc-cell,
+  .mutes-page .monitor-table td.cinema-evt-cell { align-items: flex-start; }
+  .mutes-page .cinema-cell-lines { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; flex: 1 1 auto; min-width: 0; text-align: right; }
+  .mutes-page .cinema-cell-lines strong,
+  .mutes-page .cinema-cell-lines .monitor-endpoint__host { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; white-space: normal; }
+}
+
+/* 影院主厅大屏播放列表 */
+.mutes-page .playlist-list { display: grid; gap: 8px; margin-bottom: 12px; }
+.mutes-page .playlist-item { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 9px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.mutes-page .playlist-index { flex: 0 0 24px; display: inline-flex; align-items: center; justify-content: center; height: 24px; border-radius: 999px; background: var(--accent-soft, rgba(47, 111, 237, .12)); color: var(--accent); font-size: 12px; font-weight: 700; }
+.mutes-page .playlist-info { flex: 1 1 auto; min-width: 0; }
+.mutes-page .playlist-info strong { display: block; font-size: 13px; overflow-wrap: anywhere; word-break: break-word; }
+.mutes-page .playlist-info .monitor-endpoint__host { display: block; font-size: 11px; overflow-wrap: anywhere; word-break: break-word; }
+.mutes-page .playlist-ops { display: flex; flex: 0 0 auto; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.mutes-page .playlist-ops form { display: inline-block; margin: 0; }
+.mutes-page .playlist-ops .button { min-height: 28px; padding: 3px 8px; font-size: 11px; }
+.mutes-page .playlist-controls { display: grid; gap: 8px; }
+.mutes-page .playlist-controls .cinema-assign-form { justify-content: flex-start; }
+@media (max-width: 760px) {
+  .mutes-page .playlist-item { flex-wrap: wrap; align-items: flex-start; }
+  .mutes-page .playlist-info { flex: 1 1 calc(100% - 40px); }
+  .mutes-page .playlist-ops { flex: 1 1 100%; justify-content: flex-end; }
+  .mutes-page .playlist-ops form { flex: 1 1 30%; }
+  .mutes-page .playlist-ops .button { width: 100%; }
+  .mutes-page .playlist-controls .cinema-assign-form { width: 100%; flex-wrap: wrap; }
+  .mutes-page .playlist-controls .cinema-assign-form select { flex: 1 1 100%; max-width: none; }
+  .mutes-page .playlist-controls .cinema-assign-form .button { flex: 1 1 auto; }
+}
+
+/* 全服禁言开关 */
+.mutes-page .global-mute-state { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mutes-page .global-mute-state form { margin: 0; }
+.mutes-page .global-mute-hint { color: var(--faint); font-size: 11px; }
+@media (max-width: 760px) {
+  .mutes-page .global-mute-state { align-items: stretch; flex-direction: column; }
+  .mutes-page .global-mute-state form { width: 100%; }
+  .mutes-page .global-mute-state .button { width: 100%; }
+}

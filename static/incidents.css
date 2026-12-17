@@ -1,0 +1,32 @@
+/* 近 7 天：三列网格（日期 / 说明 / 条形轨道），避免 flex 自由伸缩导致错位 */
+.incident-days{display:grid;gap:2px;margin-top:12px}
+.incident-day{display:grid;grid-template-columns:3.4em minmax(0,1fr) minmax(96px,38%);align-items:center;column-gap:12px;padding:8px 0;border-bottom:1px solid #8882;min-width:0}
+.incident-day:last-child{border-bottom:0}
+.incident-day__label{font-variant-numeric:tabular-nums;font-weight:600;font-size:.86rem;opacity:.9;white-space:nowrap}
+.incident-day__text{font-size:.86rem;opacity:.78;line-height:1.5;min-width:0;overflow-wrap:anywhere}
+.incident-day__track{display:block;width:100%;height:10px;background:#8882;border-radius:5px;overflow:hidden}
+.incident-bar{display:block;height:100%;min-width:2px;border-radius:5px;background:linear-gradient(90deg,#0b7a74,#17a393)}
+.incident-bar[data-width="0"]{min-width:0;background:transparent}
+
+/* 退出原因：名称与次数两列，长名称可换行不挤压 */
+.incident-reasons{display:grid;gap:4px;margin-top:12px}
+.incident-reason{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px;align-items:baseline;padding:7px 0;border-bottom:1px solid #8882}
+.incident-reason:last-child{border-bottom:0}
+.incident-reason span{min-width:0;overflow-wrap:anywhere;font-size:.9rem}
+.incident-reason strong{font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* 明细表：手机上横向滚动，列宽稳定 */
+.incident-table{width:100%;border-collapse:collapse;font-size:.85rem;margin-top:10px;table-layout:fixed}
+.incident-table th,.incident-table td{text-align:left;padding:9px 8px;border-bottom:1px solid #8883;vertical-align:top;overflow-wrap:anywhere}
+.incident-table th{font-weight:600;opacity:.75;white-space:nowrap}
+.incident-table th:nth-child(1),.incident-table td:nth-child(1){width:7.6em}
+.incident-table th:nth-child(2),.incident-table td:nth-child(2){width:5.2em}
+.incident-table th:nth-child(4),.incident-table td:nth-child(4){width:6.4em}
+.incident-table small{opacity:.7;line-height:1.45}
+
+@media(max-width:560px){
+  .incident-day{grid-template-columns:3.2em minmax(0,1fr);row-gap:6px}
+  .incident-day__track{grid-column:1 / -1}
+  .incident-table{display:block;overflow-x:auto;white-space:nowrap}
+  .incident-table td small{white-space:normal}
+}

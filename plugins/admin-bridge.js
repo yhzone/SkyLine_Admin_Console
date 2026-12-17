@@ -4,14 +4,58 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const secretFile = process.env.ADMIN_BRIDGE_SECRET_FILE || '/opt/xysky/data/server/admin_bridge.json';
-const chatArchiveFile = process.env.CHAT_ARCHIVE_DB || '/opt/xysky-admin/state/chat_archive.db';
-const behaviorWatchFile = process.env.BEHAVIOR_DB || '/opt/xysky-admin/state/behavior_watch.db';
-const moderationTermsFile = process.env.MODERATION_TERMS_FILE || '/opt/xysky-admin/moderation_terms.json';
 const SYSTEM_BROADCAST_USER_ID = process.env.SYSTEM_BROADCAST_USER_ID || '00000000-0000-0000-0000-000000000001';
-let ChatDatabaseSync = null;
-try { ({ DatabaseSync: ChatDatabaseSync } = require('node:sqlite')); } catch {}
-const files = new Set(['motd.json', 'build_version.json', 'shop.json', 'generic_shops.json', 'currency_defs.json', 'event_currency_defs.json', 'quest_defs.json', 'buff_defs.json', 'consumable_defs.json', 'relationship_abilities.json', 'pickup_definitions.json', 'pickup_emitters.generated.json', 'pickup_emitter_overrides.json', 'reward_rotation_defs.json', 'vote_groups.json', 'wax_yield.json']);
-const writes = new Set(['username', 'currency', 'unlock', 'unlock-ack', 'consumable', 'buff', 'outfit-save', 'collectible-set', 'wing-set', 'userdata-save', 'friend-operation', 'social-comments', 'social-state', 'progress-operation', 'unlock-batch', 'session-revoke-all', 'session-delete', 'behavior-flag', 'magic-send', 'message-send', 'message-broadcast', 'message-update', 'message-delete', 'infraction-create', 'infraction-revoke', 'quest-update', 'quest-reset', 'quest-collect', 'quest-expire', 'quest-fail-dailies', 'player-tasks-reset', 'player-tasks-expire', 'season-progress', 'daily-config', 'daily-refresh', 'event-write', 'event-reload', 'static-write', 'ws-send', 'ws-broadcast', 'system-send', 'system-broadcast', 'height-set', 'grant-currency-all', 'grant-spells-all']);
+// Shared source embedded at build time in each plugin. The admin API is local only.
+const http = require('node:http');
+const socketPath = '/run/xysky-admin-state/api.sock';
+function stateApi(path, data) {
+  return new Promise((resolve, reject) => {
+    const fail = () => reject(new Error('后台状态接口不可用'));
+    const body = Buffer.from(JSON.stringify(data));
+    const req = http.request({socketPath, method:'POST', path, agent:false,
+      headers:{'content-type':'application/json','content-length':body.length}}, res => {
+      const bytes = []; let n = 0;
+      res.on('error', fail);
+      res.on('aborted', fail);
+      res.on('data', buf => { if ((n+=buf.length)>131072) res.destroy(); else bytes.push(buf); });
+      res.on('end', () => {
+        try { if (res.statusCode!==200) return fail(); resolve(JSON.parse(Buffer.concat(bytes).toString())); }
+        catch { fail(); }
+      });
+    });
+    const timeout = setTimeout(() => req.destroy(new Error('deadline')), 3500);
+    timeout.unref?.();
+    req.on('close', () => clearTimeout(timeout));
+    req.on('error', fail);
+    req.end(body);
+  });
+}
+function stateQueue(log) {
+  let busy = false, lastWarning = -Infinity, lost = 0;
+  const pending = [];
+  function drop() {
+    lost++;
+    if (Date.now()-lastWarning > 30000) {
+      lastWarning=Date.now(); log.warn(`admin state delivery failure; dropped=${lost}`);
+    }
+  }
+  async function flush() {
+    busy = true;
+    try {
+      while (pending.length) {
+        const [path,data] = pending.shift();
+        try { await stateApi(path, data); } catch { drop(); }
+      }
+    } finally { busy=false; }
+  }
+  return (path,data) => {
+    if (pending.length>=512) return drop();
+    pending.push([path,data]);
+    if (!busy) void flush();
+  };
+}
+const files = new Set(['motd.json', 'build_version.json', 'shop.json', 'generic_shops.json', 'currency_defs.json', 'event_currency_defs.json', 'quest_defs.json', 'buff_defs.json', 'consumable_defs.json', 'relationship_abilities.json', 'pickup_definitions.json', 'pickup_emitters.generated.json', 'pickup_emitter_overrides.json', 'reward_rotation_defs.json', 'vote_groups.json', 'wax_yield.json', 'seasons.json', 'video_defs.json']);
+const writes = new Set(['username', 'currency', 'unlock', 'unlock-ack', 'consumable', 'buff', 'outfit-save', 'collectible-set', 'wing-set', 'userdata-save', 'friend-operation', 'social-comments', 'social-state', 'progress-operation', 'unlock-batch', 'session-revoke-all', 'session-delete', 'behavior-flag', 'magic-send', 'message-send', 'message-broadcast', 'message-update', 'message-delete', 'infraction-create', 'infraction-revoke', 'quest-update', 'quest-reset', 'quest-collect', 'quest-expire', 'quest-fail-dailies', 'player-tasks-reset', 'player-tasks-expire', 'season-progress', 'season-ids', 'daily-config', 'daily-refresh', 'event-write', 'event-reload', 'static-write', 'ws-send', 'ws-broadcast', 'system-send', 'system-broadcast', 'height-set', 'grant-currency-all', 'grant-spells-all', 'dye-zero-all', 'mute-set', 'mute-clear', 'mute-global-set', 'bind-unbind', 'bind-move', 'bind-attach']);
 
 function string(value, name, max = 256, optional = false) {
   if (optional && (value === undefined || value === null || value === '')) return '';
@@ -68,34 +112,6 @@ function batchWindow(b, total) {
 }
 function pagination(b) { return { limit: integer(b.limit ?? 50, 'limit', 1, 200), offset: integer(b.offset ?? 0, 'offset', 0, 1000000) }; }
 
-function normalizeModerationRaw(value) {
-  return String(value == null ? '' : value).normalize('NFKC').toLowerCase()
-    .replace(/[\u200b-\u200f\u202a-\u202e\ufeff]/g, '');
-}
-
-function normalizeModeration(value) {
-  return normalizeModerationRaw(value).replace(/[\s\p{P}\p{S}_]+/gu, '');
-}
-
-function escapeRegExp(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function moderationTermMatches(term, raw, compact) {
-  if (!term.normalized) return false;
-  if (term.match_mode === 'latin') {
-    return new RegExp(`(?<![a-z0-9])${escapeRegExp(term.normalized)}(?![a-z0-9])`).test(raw);
-  }
-  return compact.includes(term.normalized);
-}
-
-function readModerationTerms() {
-  const data = JSON.parse(fs.readFileSync(moderationTermsFile, 'utf8'));
-  const rows = Array.isArray(data) ? data : (Array.isArray(data.terms) ? data.terms : []);
-  return rows.filter(row => row && typeof row.term === 'string' && row.term.trim()
-    && ['P0', 'P1', 'P2'].includes(row.severity));
-}
-
 function decorateQuest(row) {
   if (!row) return row;
   const out = { ...row };
@@ -108,123 +124,12 @@ function decorateQuest(row) {
 }
 
 module.exports = {
-  name: 'admin-bridge', version: '2.2.0',
+  name: 'admin-bridge', version: '2.4.0',
   init(api) {
     const db = api.db;
     const uid = b => string(b.userId, '玩家 ID', 128);
-    let behaviorDb = null;
-    if (ChatDatabaseSync) {
-      try {
-        fs.mkdirSync(path.dirname(behaviorWatchFile), { recursive: true, mode: 0o700 });
-        behaviorDb = new ChatDatabaseSync(behaviorWatchFile);
-        behaviorDb.exec('PRAGMA journal_mode=DELETE');
-        behaviorDb.exec('PRAGMA busy_timeout=3000');
-        behaviorDb.exec('CREATE TABLE IF NOT EXISTS behavior_events (event_id INTEGER PRIMARY KEY AUTOINCREMENT, player_id TEXT NOT NULL, category TEXT NOT NULL, severity TEXT NOT NULL, weight INTEGER NOT NULL, detail TEXT NOT NULL DEFAULT \'\', occurred_at INTEGER NOT NULL)');
-        behaviorDb.exec('CREATE INDEX IF NOT EXISTS idx_behavior_events_player ON behavior_events(player_id, occurred_at DESC)');
-        behaviorDb.exec('CREATE TABLE IF NOT EXISTS behavior_cases (case_id INTEGER PRIMARY KEY AUTOINCREMENT, player_id TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT \'pending\', risk_level TEXT NOT NULL DEFAULT \'P2\', score INTEGER NOT NULL DEFAULT 0, event_count INTEGER NOT NULL DEFAULT 0, first_seen_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, claimed_by TEXT, claimed_at INTEGER, claim_expires_at INTEGER, resolved_by TEXT, resolved_at INTEGER, resolution TEXT, note TEXT)');
-        fs.chmodSync(behaviorWatchFile, 0o600);
-      } catch (error) {
-        behaviorDb = null;
-        api.logger.warn('admin-bridge behavior store unavailable: ' + error.message);
-      }
-    }
-    let chatArchive = null;
-    let chatArchiveCleanupAt = 0;
-    if (ChatDatabaseSync) {
-      try {
-        fs.mkdirSync(path.dirname(chatArchiveFile), { recursive: true, mode: 0o700 });
-        chatArchive = new ChatDatabaseSync(chatArchiveFile);
-        chatArchive.exec('PRAGMA journal_mode=DELETE');
-        chatArchive.exec('PRAGMA busy_timeout=3000');
-        chatArchive.exec('CREATE TABLE IF NOT EXISTS chat_archive (message_id TEXT PRIMARY KEY, sender_id TEXT NOT NULL, recipient_id TEXT NOT NULL DEFAULT \'\', channel TEXT, level_id TEXT, message TEXT NOT NULL, sent_at INTEGER NOT NULL, stored_at INTEGER NOT NULL)');
-        chatArchive.exec('CREATE INDEX IF NOT EXISTS idx_chat_archive_time ON chat_archive(sent_at DESC, message_id DESC)');
-        chatArchive.exec('CREATE INDEX IF NOT EXISTS idx_chat_archive_sender_time ON chat_archive(sender_id, sent_at DESC, message_id DESC)');
-        chatArchive.exec('CREATE INDEX IF NOT EXISTS idx_chat_archive_recipient_time ON chat_archive(recipient_id, sent_at DESC, message_id DESC)');
-        chatArchive.exec('CREATE TABLE IF NOT EXISTS moderation_terms (term_id INTEGER PRIMARY KEY AUTOINCREMENT, term TEXT NOT NULL UNIQUE, normalized TEXT NOT NULL, category TEXT NOT NULL, severity TEXT NOT NULL, match_mode TEXT NOT NULL DEFAULT \'contains\', enabled INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL)');
-        chatArchive.exec('CREATE INDEX IF NOT EXISTS idx_moderation_terms_normalized ON moderation_terms(normalized)');
-        chatArchive.exec('CREATE TABLE IF NOT EXISTS moderation_hits (hit_id INTEGER PRIMARY KEY AUTOINCREMENT, message_id TEXT NOT NULL, sender_id TEXT NOT NULL, recipient_id TEXT, channel TEXT, level_id TEXT, message TEXT NOT NULL, sent_at INTEGER NOT NULL, term_id INTEGER NOT NULL, matched_term TEXT NOT NULL, category TEXT NOT NULL, severity TEXT NOT NULL, created_at INTEGER NOT NULL, UNIQUE(message_id, term_id))');
-        chatArchive.exec('CREATE INDEX IF NOT EXISTS idx_moderation_hits_sender_time ON moderation_hits(sender_id, sent_at DESC, hit_id DESC)');
-        chatArchive.exec('CREATE INDEX IF NOT EXISTS idx_moderation_hits_message ON moderation_hits(message_id)');
-        chatArchive.exec('CREATE TABLE IF NOT EXISTS moderation_cases (case_id INTEGER PRIMARY KEY AUTOINCREMENT, player_id TEXT NOT NULL UNIQUE, status TEXT NOT NULL DEFAULT \'pending\', max_severity TEXT NOT NULL DEFAULT \'P2\', hit_count INTEGER NOT NULL DEFAULT 0, first_hit_at INTEGER NOT NULL, last_hit_at INTEGER NOT NULL, claimed_by TEXT, claimed_at INTEGER, claim_expires_at INTEGER, resolved_by TEXT, resolved_at INTEGER, resolution TEXT, ban_until INTEGER, note TEXT)');
-        chatArchive.exec('CREATE INDEX IF NOT EXISTS idx_moderation_cases_status ON moderation_cases(status, last_hit_at DESC)');
-        chatArchive.exec('CREATE INDEX IF NOT EXISTS idx_moderation_cases_severity ON moderation_cases(max_severity, last_hit_at DESC)');
-        fs.chmodSync(chatArchiveFile, 0o600);
-        const now = Math.floor(Date.now() / 1000);
-        chatArchive.prepare('DELETE FROM chat_archive WHERE sent_at<?').run(now - 30 * 86400);
-        chatArchive.prepare('DELETE FROM moderation_hits WHERE sent_at<?').run(now - 30 * 86400);
-        chatArchive.prepare('DELETE FROM moderation_cases WHERE last_hit_at<?').run(now - 30 * 86400);
-        api.logger.info(`admin-bridge chat archive enabled file=${chatArchiveFile}`);
-      } catch (error) {
-        chatArchive = null;
-        api.logger.warn('admin-bridge chat archive unavailable: ' + error.message);
-      }
-    } else {
-      api.logger.warn('admin-bridge chat archive unavailable: node:sqlite is not supported');
-    }
-    if (chatArchive) {
-      const insertChat = chatArchive.prepare('INSERT OR IGNORE INTO chat_archive(message_id,sender_id,recipient_id,channel,level_id,message,sent_at,stored_at) VALUES (?,?,?,?,?,?,?,?)');
-      const insertTerm = chatArchive.prepare('INSERT OR IGNORE INTO moderation_terms(term,normalized,category,severity,match_mode,enabled,created_at) VALUES (?,?,?,?,?,1,?)');
-      try {
-        const definitions = readModerationTerms();
-        const now = Math.floor(Date.now() / 1000);
-        for (const row of definitions) {
-          const term = String(row.term).trim();
-          const matchMode = row.match_mode || row.matchMode || (/^[a-z0-9+#]+$/i.test(term) ? 'latin' : 'contains');
-          insertTerm.run(term.slice(0, 128), normalizeModeration(term), String(row.category || 'other').slice(0, 32), row.severity, matchMode, now);
-        }
-        api.logger.info(`admin-bridge moderation terms loaded file=${moderationTermsFile} count=${definitions.length}`);
-      } catch (error) {
-        api.logger.warn('admin-bridge moderation terms unavailable: ' + error.message);
-      }
-      const moderationTerms = chatArchive.prepare('SELECT term_id,term,normalized,category,severity,match_mode FROM moderation_terms WHERE enabled=1').all();
-      const insertHit = chatArchive.prepare('INSERT OR IGNORE INTO moderation_hits(message_id,sender_id,recipient_id,channel,level_id,message,sent_at,term_id,matched_term,category,severity,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)');
-      const upsertCase = chatArchive.prepare(`INSERT INTO moderation_cases(player_id,status,max_severity,hit_count,first_hit_at,last_hit_at) VALUES (?, 'pending', ?, 1, ?, ?) ON CONFLICT(player_id) DO UPDATE SET max_severity=CASE WHEN moderation_cases.max_severity='P0' OR excluded.max_severity='P0' THEN 'P0' WHEN moderation_cases.max_severity='P1' OR excluded.max_severity='P1' THEN 'P1' ELSE 'P2' END, hit_count=moderation_cases.hit_count+1, last_hit_at=MAX(moderation_cases.last_hit_at,excluded.last_hit_at), status=CASE WHEN moderation_cases.status IN ('resolved','dismissed') THEN 'pending' ELSE moderation_cases.status END, claimed_by=CASE WHEN moderation_cases.status IN ('resolved','dismissed') THEN NULL ELSE moderation_cases.claimed_by END, claimed_at=CASE WHEN moderation_cases.status IN ('resolved','dismissed') THEN NULL ELSE moderation_cases.claimed_at END, claim_expires_at=CASE WHEN moderation_cases.status IN ('resolved','dismissed') THEN NULL ELSE moderation_cases.claim_expires_at END`);
-      const pruneChats = chatArchive.prepare('DELETE FROM chat_archive WHERE sent_at<?');
-      const pruneHits = chatArchive.prepare('DELETE FROM moderation_hits WHERE sent_at<?');
-      const pruneCases = chatArchive.prepare('DELETE FROM moderation_cases WHERE last_hit_at<?');
-      const pruneModeration = now => {
-        try {
-          const cutoff = now - 30 * 86400;
-          pruneChats.run(cutoff);
-          pruneHits.run(cutoff);
-          pruneCases.run(cutoff);
-          chatArchiveCleanupAt = now;
-        } catch (error) {
-          api.logger.warn('admin-bridge chat archive prune failed: ' + error.message);
-        }
-      };
-      const recordModeration = (record) => {
-        if (!moderationTerms.length) return;
-        const raw = normalizeModerationRaw(record.message);
-        const compact = normalizeModeration(record.message);
-        const matches = moderationTerms.filter(term => moderationTermMatches(term, raw, compact));
-        if (!matches.length) return;
-        chatArchive.exec('BEGIN IMMEDIATE');
-        try {
-          for (const term of matches) {
-            const result = insertHit.run(record.messageId, record.sender, record.recipient, record.channel,
-              record.level, record.message, record.sentAt, term.term_id, term.term, term.category, term.severity, record.sentAt);
-            if (result.changes) upsertCase.run(record.sender, term.severity, record.sentAt, record.sentAt);
-          }
-          chatArchive.exec('COMMIT');
-        } catch (error) {
-          try { chatArchive.exec('ROLLBACK'); } catch {}
-          api.logger.warn('admin-bridge moderation write failed: ' + error.message);
-        }
-      };
-      const backfillModeration = () => {
-        try {
-          const cutoff = Math.floor(Date.now() / 1000) - 30 * 86400;
-          const rows = chatArchive.prepare('SELECT c.message_id,c.sender_id,c.recipient_id,c.channel,c.level_id,c.message,c.sent_at FROM chat_archive c WHERE c.sent_at>=? AND NOT EXISTS (SELECT 1 FROM moderation_hits h WHERE h.message_id=c.message_id)').all(cutoff);
-          for (const row of rows) recordModeration({ messageId: row.message_id, sender: row.sender_id, recipient: row.recipient_id, channel: row.channel, level: row.level_id, message: row.message, sentAt: row.sent_at });
-          if (rows.length) api.logger.info(`admin-bridge moderation backfill scanned=${rows.length}`);
-        } catch (error) {
-          api.logger.warn('admin-bridge moderation backfill failed: ' + error.message);
-        }
-      };
-      const pruneTimer = setInterval(() => pruneModeration(Math.floor(Date.now() / 1000)), 6 * 3600 * 1000);
-      pruneTimer.unref?.();
-      setTimeout(backfillModeration, 1000).unref?.();
+    const enqueue=stateQueue(api.logger);
+    let dailyCache=null, pendingStats=null;
       api.on('onPlayerChat', async event => {
         try {
           const text = String(event.getMessage() || '').trim();
@@ -236,14 +141,9 @@ module.exports = {
           const level = String(event.getLevelId() == null ? '' : event.getLevelId()).slice(0, 64) || null;
           const messageId = String(body.msg_id || body.msgId || crypto.randomUUID()).slice(0, 128);
           const now = Math.floor(Date.now() / 1000);
-          insertChat.run(messageId, sender, recipient, channel, level, text.slice(0, 8192), now, now);
-          recordModeration({ messageId, sender, recipient, channel, level, message: text.slice(0, 8192), sentAt: now });
-          if (now - chatArchiveCleanupAt >= 3600) pruneModeration(now);
-        } catch (error) {
-          api.logger.warn('admin-bridge chat archive write failed: ' + error.message);
-        }
-      }, { priority: 1 });
-    }
+          enqueue('/chat',{messageId,sender,recipient,channel,level,message:text.slice(0,8192),sentAt:now});
+        } catch { api.logger.warn('chat archive enqueue failed'); }
+      }, {priority:1});
     async function userExists(id) {
       if (!await db.userRepository.getUser(id)) throw new Error('玩家不存在');
       return id;
@@ -259,41 +159,72 @@ module.exports = {
       await db.messageRepository.adminInsertMessage(messageId, to, 'system', subject, content, 'update', now, expiry, JSON.stringify(attachments), JSON.stringify(properties));
       return true;
     }
+    const MUTE_FILE = '/opt/xysky/data/server/chat_mute.json';
+    function readMutes() {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(MUTE_FILE, 'utf8'));
+        return parsed && typeof parsed.mutes === 'object' && parsed.mutes ? parsed : { mutes: {} };
+      } catch (error) {
+        if (error.code !== 'ENOENT') api.logger.warn('chat mute state read failed: ' + error.message);
+        return { mutes: {} };
+      }
+    }
+    function writeMutes(state) {
+      const tmp = MUTE_FILE + '.' + crypto.randomUUID() + '.tmp';
+      fs.writeFileSync(tmp, JSON.stringify(state), { mode: 0o600 });
+      fs.renameSync(tmp, MUTE_FILE);
+    }
+
     const handlers = {
-      health: async () => ({ version: '2.1.0', repositories: Object.keys(db), staticFiles: [...files], events: ['onPlayerChat', 'onPlayerConnect', 'onPlayerDisconnect'] }),
-      'behavior-player': async b => {
+      health: async () => ({ version: '2.4.0', repositories: Object.keys(db), staticFiles: [...files], events: ['onPlayerChat', 'onPlayerConnect', 'onPlayerDisconnect'] }),
+      'mute-set': async b => {
         const id = await userExists(uid(b));
-        if (!behaviorDb) throw new Error('行为库不可用');
         const now = Math.floor(Date.now() / 1000);
-        const cutoff = now - 7 * 86400;
-        const categories = behaviorDb.prepare('SELECT category,severity,COUNT(*) AS count,SUM(weight) AS weight,MAX(occurred_at) AS last_at FROM behavior_events WHERE player_id=? AND occurred_at>=? GROUP BY category,severity ORDER BY weight DESC').all(id, cutoff);
-        const events = behaviorDb.prepare('SELECT category,severity,weight,detail,occurred_at FROM behavior_events WHERE player_id=? AND occurred_at>=? ORDER BY occurred_at DESC, event_id DESC LIMIT 30').all(id, cutoff);
-        const caseRow = behaviorDb.prepare('SELECT * FROM behavior_cases WHERE player_id=?').get(id) || null;
-        return { available: true, playerId: id, windowDays: 7, case: caseRow, categories, events };
+        const reason = string(b.reason ?? '', '禁言原因', 200, true);
+        let until;
+        if (b.until !== undefined && b.until !== null && b.until !== '') until = integer(b.until, '解禁时间', now + 60, now + 10 * 365 * 86400);
+        else until = now + integer(b.hours ?? 24, '禁言时长(小时)', 1, 8760) * 3600;
+        const state = readMutes();
+        state.mutes[id] = { until, reason, by: string(b.actor ?? 'admin', '操作人', 64, true) || 'admin', at: now };
+        writeMutes(state);
+        return { userId: id, until, reason };
       },
-      'behavior-flag': async b => {
+      'mute-clear': async b => {
         const id = await userExists(uid(b));
-        if (!behaviorDb) throw new Error('行为库不可用');
-        const note = string(b.note, '标记说明', 300);
+        const state = readMutes();
+        const existed = Object.prototype.hasOwnProperty.call(state.mutes, id);
+        if (existed) { delete state.mutes[id]; writeMutes(state); }
+        return { userId: id, removed: existed };
+      },
+      'mute-list': async () => {
+        const state = readMutes();
         const now = Math.floor(Date.now() / 1000);
-        behaviorDb.exec('BEGIN IMMEDIATE');
-        try {
-          behaviorDb.prepare('INSERT INTO behavior_events(player_id,category,severity,weight,detail,occurred_at) VALUES (?,?,?,?,?,?)')
-            .run(id, 'manual_flag', 'P0', 30, note, now);
-          behaviorDb.prepare(`INSERT INTO behavior_cases(player_id,status,risk_level,score,event_count,first_seen_at,last_seen_at)
-            VALUES (?, 'pending', 'P0', 30, 1, ?, ?)
-            ON CONFLICT(player_id) DO UPDATE SET risk_level='P0', score=behavior_cases.score+30,
-              event_count=behavior_cases.event_count+1, last_seen_at=excluded.last_seen_at,
-              status=CASE WHEN behavior_cases.status IN ('resolved','dismissed') THEN 'pending' ELSE behavior_cases.status END`)
-            .run(id, now, now);
-          behaviorDb.exec('COMMIT');
-        } catch (error) {
-          try { behaviorDb.exec('ROLLBACK'); } catch {}
-          throw error;
+        const mutes = Object.entries(state.mutes).map(([userId, v]) => ({
+          userId, until: Number(v.until) || 0, reason: v.reason || '', by: v.by || 'admin', at: Number(v.at) || 0
+        }));
+        const global = state.global && state.global.enabled ? {
+          enabled: true, by: state.global.by || 'admin', at: Number(state.global.at) || 0
+        } : null;
+        return { now, mutes, global };
+      },
+      'mute-global-set': async b => {
+        const enabled = b.enabled === true;
+        const state = readMutes();
+        if (!state.mutes || typeof state.mutes !== 'object') state.mutes = {};
+        if (enabled) {
+          state.global = {
+            enabled: true,
+            by: string(b.actor ?? 'admin', '操作人', 64, true) || 'admin',
+            at: Math.floor(Date.now() / 1000)
+          };
+        } else {
+          delete state.global;
         }
-        api.logger.info(`admin-bridge behavior flag player=${id}`);
-        return { playerId: id, flagged: true, note };
+        writeMutes(state);
+        return { enabled, global: enabled ? state.global : null };
       },
+      'behavior-player': async b => stateApi('/player',{id:await userExists(uid(b))}),
+      'behavior-flag': async b => stateApi('/flag',{id:await userExists(uid(b)),detail:string(b.note,'标记说明',300)}),
       metrics: async () => {
         const defs = api.staticData.getCurrencyDefs();
         const fields = defs && Array.isArray(defs.currencies)
@@ -436,13 +367,7 @@ module.exports = {
         return { userId: id, changed, path: 'official' };
       },
       'session-revoke-all': async b => { const id = await userExists(uid(b)); await db.sessionRepository.deleteUserSessions(id); return { userId: id, path: 'official' }; },
-      'session-delete': async b => {
-        const id = await userExists(uid(b));
-        const raw = string(b.token, '会话令牌', 256);
-        const hashed = /^[0-9a-f]{64}$/.test(raw) ? raw : crypto.createHash('sha256').update(raw).digest('hex');
-        const result = await api.database.prepare('DELETE FROM sessions WHERE user_id=? AND session_token=?').run(id, hashed);
-        return { userId: id, removed: Number(result?.changes || 0) };
-      },
+      'session-delete': async () => { throw new Error('rc7 未提供单条会话撤销接口；未变更任何会话'); },
       'magic-send': async b => {
         const spellId = integer(b.spellId, '魔法 ID', 0, 4294967295); const quantity = integer(b.quantity, '数量', 1, 999); const days = integer(b.days, '有效天数', 1, 365); const subject = string(b.subject, '标题', 120); const body = string(b.body, '正文', 4000); const userIds = list(b.userIds, '收件人').map(value => string(value, '收件人', 128));
         const now = Math.floor(Date.now() / 1000); const expiresAt = now + days * 86400; let delivered = 0;
@@ -570,15 +495,31 @@ module.exports = {
         const raw = (schedule && schedule.quest_schedule) || [];
         const names = [...new Set(raw.map(item => String(item.quest_id)))];
         if (!names.length) return { rows: [] };
-        const placeholders = names.map(() => '?').join(',');
-        const grouped = await api.database.prepare(`SELECT quest_name, status, COUNT(*) AS c FROM quests WHERE quest_name IN (${placeholders}) GROUP BY quest_name, status`).all(...names);
-        const byName = {};
-        for (const row of grouped) {
-          const name = String(row.quest_name);
-          byName[name] = byName[name] || {};
-          byName[name][String(row.status)] = Number(row.c);
+        const key=JSON.stringify(names);
+        if(dailyCache?.key===key && dailyCache.expires>Date.now()) return dailyCache.value;
+        if(pendingStats) {
+          if(pendingStats.key===key) return pendingStats.promise;
+          throw new Error('每日任务阵容已切换，请稍后刷新统计');
         }
-        return { rows: names.map(name => ({ quest_id: name, active: byName[name]?.active || 0, completed: byName[name]?.completed || 0, claimed: byName[name]?.claimed || 0, failed: byName[name]?.failed || 0 })) };
+        const promise=(async()=>{
+          const users=await db.userRepository.getAllWithCurrency(['candles']);
+          const rows=new Map(names.map(quest_id=>[quest_id,{quest_id,active:0,completed:0,claimed:0,failed:0}]));
+          const deadline=Date.now()+5500;
+          for(let i=0;i<users.length;i++) {
+            if(Date.now()>deadline) throw new Error('每日任务统计超时，未返回部分结果');
+            if(i%16===0) await new Promise(resolve=>setImmediate(resolve));
+            const list=await db.questRepository.getQuestsByName(users[i].user_id,names);
+            for(const q of list){
+              const v=rows.get(q.quest_name);
+              if(v && ['active','completed','claimed','failed'].includes(q.status)) v[q.status]++;
+            }
+          }
+          const value={rows:[...rows.values()]};
+          dailyCache={key,value,expires:Date.now()+60000};
+          return value;
+        })();
+        pendingStats={key,promise};
+        try {return await promise;} finally {pendingStats=null;}
       },
       'daily-config': async b => { await api.dailyQuest.setConfig(object(b.config, '每日配置')); return api.dailyQuest.getConfig(); },
       'daily-refresh': async () => { await api.dailyQuest.refreshDailyQuestConfig(); await api.dailyQuest.materializeLineup(); return api.dailyQuest.getSchedule(); },
@@ -613,6 +554,14 @@ module.exports = {
       'event-write': async b => { throw new Error('多文件事件配置不支持整份保存，请直接编辑各 events/*.yml 文件后 reload'); },
       'event-reload': async () => { await api.eventEngine.reload(); return api.eventEngine.meta(); },
       'season-progress': async b => { const id = await userExists(uid(b)); const seasonId = string(b.seasonId, '季节 ID', 64); await db.seasonRepository.completeSeasonProgress(id, seasonId); return { userId: id, seasonId, completed: true }; },
+      'season-ids': async b => {
+        const current = integer(b.current, 'current', 1, 999);
+        const last = integer(b.last, 'last', 0, 999);
+        const data = await api.staticData.loadDataFile('seasons.json');
+        const next = Object.assign({}, data && typeof data === 'object' ? data : {}, { current, last });
+        await api.staticData.writeDataFile('seasons.json', next);
+        return { current, last };
+      },
       'static-read': async b => { const filename = string(b.filename, '文件', 128); if (!files.has(filename)) throw new Error('文件不在白名单'); return { filename, data: await api.staticData.loadDataFile(filename) }; },
       'static-write': async b => {
         const filename = string(b.filename, '文件', 128); if (!files.has(filename)) throw new Error('文件不在白名单'); if (b.data === undefined || b.data === null || typeof b.data !== 'object') throw new Error('文件数据必须为 JSON 对象或数组');
@@ -628,7 +577,7 @@ module.exports = {
       'messages-status': async b => ({ rows: await db.messageRepository.getMessagesWithStatus(await userExists(uid(b)), undefined, pagination(b).limit) }),
       'message-send': async b => { const id = await userExists(string(b.toUserId, '收件玩家', 128)); const request = string(b.requestId, '请求 ID', 128); return { messageId: request, delivered: await sendMessage(b, id, request) }; },
       'message-broadcast': async b => {
-        const request = string(b.requestId, '请求 ID', 128); string(b.subject, '标题', 120); string(b.body, '正文', 4000);
+        const request = string(b.requestId || ('broadcast-' + crypto.randomUUID()), '请求 ID', 128); string(b.subject, '标题', 120); string(b.body, '正文', 4000);
         const users = await db.userRepository.getAllWithCurrency(['candles']); let delivered = 0; let skipped = 0;
         for (const user of users) {
           const messageId = crypto.createHash('sha256').update(`${request}:${user.user_id}`).digest('hex').slice(0, 32);
@@ -697,20 +646,151 @@ module.exports = {
         }
         return { users: users.length, fields: fields.length, operations, failures, complete: failures.length === 0, mode: 'zero' };
       },
+      'dye-zero-all': async b => {
+        const memory = availableMemoryMb();
+        if (memory !== null && memory < 150) throw new Error(`可用内存仅 ${memory}MB，已停止染料归零`);
+        const fields = (await handlers['catalog-currency']()).map(row => String(row.field)).filter(field => field.startsWith('color_'));
+        if (!fields.length) throw new Error('未找到染料字段');
+        const users = await db.userRepository.getAllWithCurrency(['candles']);
+        const now = Math.floor(Date.now() / 1000);
+        const snapshot = { createdAt: now, fields, users: {} };
+        let operations = 0; let usersChanged = 0; const failures = [];
+        for (const user of users) {
+          const current = await db.currencyRepository.getCurrency(user.user_id);
+          const changed = {};
+          for (const field of fields) {
+            const value = Number(current && current[field]);
+            if (!Number.isSafeInteger(value) || value <= 0) continue;
+            try {
+              const removed = await db.currencyRepository.deductCurrency(user.user_id, field, value);
+              if (removed === false) throw new Error('deduct returned false');
+              operations += 1;
+              changed[field] = value;
+            } catch (error) {
+              if (failures.length < 20) failures.push(`${user.user_id.slice(0, 8)}/${field}:${error.message}`);
+            }
+          }
+          if (Object.keys(changed).length) {
+            usersChanged += 1;
+            snapshot.users[user.user_id] = changed;
+          }
+        }
+        let backupFile = '';
+        if (b && b.backup) {
+          backupFile = `/opt/xysky-admin/state/dye-zero-backup-${now}.json`;
+          fs.writeFileSync(backupFile, JSON.stringify(snapshot), { mode: 0o600 });
+        }
+        return { users: users.length, usersChanged, fields: fields.length, operations, failures, complete: failures.length === 0, backupFile, mode: 'zero-dye' };
+      },
+      'binds-read': async b => {
+        const id = await userExists(uid(b));
+        const binds = await db.userBindRepository.getUserBinds(id);
+        return { userId: id, binds };
+      },
+      'binds-all': async () => {
+        const rows = await db.userBindRepository.getAllUserBinds();
+        return { rows: rows.map(r => ({ userId: String(r.user_id || ''), binds: r.binds })) };
+      },
+      'bind-unbind': async b => {
+        const id = await userExists(string(b.userId, '玩家 ID', 128));
+        const type = string(b.type, '绑定类型', 16);
+        const externalId = string(b.externalId, '外部账号', 128);
+        if (type !== 'Steam' && type !== 'Huawei') throw new Error('绑定类型无效');
+        const current = await db.userBindRepository.getUserBinds(id);
+        const exists = current.some(x => x && x.type === type && String(x.external_id) === externalId);
+        if (!exists) throw new Error('原 UUID 未绑定该账号');
+        const next = current.filter(x => !(x && x.type === type && String(x.external_id) === externalId));
+        await db.userBindRepository.saveUserBinds(id, next);
+        return { userId: id, binds: next, removed: true };
+      },
+      'bind-move': async b => {
+        const from = await userExists(string(b.fromUserId, '原 UUID', 128));
+        const to = await userExists(string(b.toUserId, '新 UUID', 128));
+        const type = string(b.type, '绑定类型', 16);
+        const externalId = string(b.externalId, '外部账号', 128);
+        if (type !== 'Steam' && type !== 'Huawei') throw new Error('绑定类型无效');
+        if (from === to) throw new Error('新旧 UUID 相同，无需换绑');
+        const fromBinds = await db.userBindRepository.getUserBinds(from);
+        const entry = fromBinds.find(x => x && x.type === type && String(x.external_id) === externalId);
+        if (!entry) throw new Error('原 UUID 未绑定该账号');
+        const toBinds = await db.userBindRepository.getUserBinds(to);
+        if (toBinds.some(x => x && x.type === type)) throw new Error('目标 UUID 已绑定同类型账号，请先解绑');
+        const all = await db.userBindRepository.getAllUserBinds();
+        for (const row of all) {
+          if (String(row.user_id) === from || String(row.user_id) === to) continue;
+          const binds = typeof row.binds === 'string' ? JSON.parse(row.binds || '[]') : (row.binds || []);
+          if (binds.some(x => x && x.type === type && String(x.external_id) === externalId)) throw new Error('该外部账号已绑定其他 UUID');
+        }
+        const now = Math.floor(Date.now() / 1000);
+        const moved = { type, external_id: externalId, alias: String(entry.alias || ''), bound_at: Number(entry.bound_at) || now };
+        const nextTo = [...toBinds, moved];
+        const nextFrom = fromBinds.filter(x => !(x && x.type === type && String(x.external_id) === externalId));
+        await db.userBindRepository.saveUserBinds(to, nextTo);
+        await db.userBindRepository.saveUserBinds(from, nextFrom);
+        return { fromUserId: from, toUserId: to, fromBinds: nextFrom, toBinds: nextTo };
+      },
+      'bind-attach': async b => {
+        const id = await userExists(string(b.userId, '玩家 ID', 128));
+        const type = string(b.type, '绑定类型', 16);
+        const externalId = string(b.externalId, '外部账号', 128);
+        const alias = typeof b.alias === 'string' ? b.alias.trim().slice(0, 64) : '';
+        if (type !== 'Steam' && type !== 'Huawei') throw new Error('绑定类型无效');
+        const all = await db.userBindRepository.getAllUserBinds();
+        for (const row of all) {
+          if (String(row.user_id) === id) continue;
+          const binds = typeof row.binds === 'string' ? JSON.parse(row.binds || '[]') : (row.binds || []);
+          if (binds.some(x => x && x.type === type && String(x.external_id) === externalId)) throw new Error('该外部账号已绑定其他 UUID，请先在该 UUID 解绑或换绑');
+        }
+        const current = await db.userBindRepository.getUserBinds(id);
+        const existing = current.find(x => x && x.type === type);
+        if (existing) {
+          if (String(existing.external_id) === externalId) throw new Error('该 UUID 已绑定此账号');
+          throw new Error('该 UUID 已绑定其他同类型账号，请先解绑');
+        }
+        const now = b.boundAt === undefined ? Math.floor(Date.now() / 1000) : integer(b.boundAt, '绑定时间', 0);
+        const next = [...current, { type, external_id: externalId, alias, bound_at: now }];
+        await db.userBindRepository.saveUserBinds(id, next);
+        return { userId: id, binds: next };
+      },
       'grant-currency-all': async b => {
         const memory = availableMemoryMb();
         if (memory !== null && memory < 180) throw new Error(`可用内存仅 ${memory}MB，已停止批量发放`);
         const currency = await handlers['catalog-currency']();
         const fields = Array.isArray(b.fields) && b.fields.length ? b.fields.map(field => string(field, '货币字段', 64)) : currency.map(row => row.field);
         const amount = integer(b.amount, '数量', 1, 1000000);
+        const notify = b.notify === true;
+        let notifyDefs = [];
+        if (notify) {
+          try {
+            const defs = api.staticData.getCurrencyDefs();
+            const rows = defs && Array.isArray(defs.currencies) ? defs.currencies : [];
+            notifyDefs = rows.filter(row => row && typeof row.dbField === 'string' && row.dbField)
+              .map(row => ({ field: row.dbField, apiField: String(row.apiField || row.dbField) }));
+          } catch (error) { api.logger.warn('grant-currency-all currency defs load failed: ' + error.message); }
+        }
+        const onlineIds = notify ? new Set(api.ws.getOnlineUserIds()) : new Set();
         const users = await db.userRepository.getAllWithCurrency(['candles']);
         const { offset, end } = batchWindow(b, users.length);
-        let operations = 0; const failures = [];
-        for (const user of users.slice(offset, end)) for (const field of fields) {
-          try { await db.currencyRepository.addCurrency(user.user_id, field, amount); operations += 1; }
-          catch (error) { if (failures.length < 20) failures.push(`${field}:${error.message}`); }
+        let operations = 0; const failures = []; let pushed = 0;
+        for (const user of users.slice(offset, end)) {
+          let touched = false;
+          for (const field of fields) {
+            try { await db.currencyRepository.addCurrency(user.user_id, field, amount); operations += 1; touched = true; }
+            catch (error) { if (failures.length < 20) failures.push(`${field}:${error.message}`); }
+          }
+          if (notify && touched && notifyDefs.length && onlineIds.has(user.user_id)) {
+            try {
+              const row = await db.currencyRepository.getCurrency(user.user_id);
+              const update = {};
+              for (const def of notifyDefs) {
+                const value = Number(row && row[def.field]);
+                if (Number.isSafeInteger(value) && value >= 0) update[def.apiField] = value;
+              }
+              if (Object.keys(update).length && api.ws.sendToUser(user.user_id, { type: 'inbox_attachment', update_currency: update })) pushed += 1;
+            } catch (error) { /* 发放已成功，WS 失败不影响发放 */ }
+          }
         }
-        return { totalUsers: users.length, offset, processed: end - offset, nextOffset: end, done: end >= users.length, fields: fields.length, amount, operations, failures, mode: 'add' };
+        return { totalUsers: users.length, offset, processed: end - offset, nextOffset: end, done: end >= users.length, fields: fields.length, amount, operations, failures, mode: 'add', pushed };
       },
       'grant-spells-all': async b => {
         const memory = availableMemoryMb();
@@ -764,6 +844,6 @@ module.exports = {
         return res.status(400).json({ ok: false, error: error.message || 'operation_failed' });
       }
     });
-    api.logger.info('SkyLine admin-bridge v2.0.0 enabled; official APIs only');
+    api.logger.info('SkyLine admin-bridge v2.4.0 ready; admin state API');
   },
 };

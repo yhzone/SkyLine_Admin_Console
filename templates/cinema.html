@@ -1,0 +1,164 @@
+{% extends 'base.html' %}
+{% block title %}影院管理{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static', filename='mutes.css', v='20261216-cinema7') }}">{% endblock %}
+{% block content %}
+{% set big = entries[0] if entries else none %}
+{% set last_job = jobs[0] if jobs else none %}
+<div class="page-stack page-stack--compact mutes-page cinema-page" data-cinema-status-url="{{ url_for('cinema_status') }}">
+  <section class="page-intro"><div><p class="eyebrow">SKY CINEMA</p><h1>影院管理</h1><p class="page-intro__description">仅管理光遇影院主厅大屏（cinema / skyfest2026_w1）。其他放映位置已隐藏且不会随换片生效；点击「换片」只切换主厅大屏并自动激活放映。</p></div></section>
+
+  {% if error %}<p class="monitor-empty">读取失败：{{ error }}</p>{% endif %}
+
+  <section class="cinema-stats">
+    <div class="cinema-stat">
+      <span class="cinema-stat__label">主厅大屏当前片</span>
+      <strong class="cinema-stat__value">{{ big.playlist_labels|join('、') if big and big.playlist else '—' }}</strong>
+      <small class="cinema-stat__hint">{{ '循环播放' if big and big.loop else '播放一次' }}</small>
+    </div>
+    <div class="cinema-stat">
+      <span class="cinema-stat__label">放映状态</span>
+      <strong class="cinema-stat__value cinema-stat__value--{{ 'ok' if big and big.active else 'warn' }}">{{ '放映中' if big and big.active else '未激活' }}</strong>
+      <small class="cinema-stat__hint">{{ big.event if big else 'skyfest2026_w1' }}</small>
+    </div>
+    <div class="cinema-stat">
+      <span class="cinema-stat__label">自建影片</span>
+      <strong class="cinema-stat__value">{{ custom_videos|length }}</strong>
+      <small class="cinema-stat__hint">管理员上传 / 链接</small>
+    </div>
+    <div class="cinema-stat">
+      <span class="cinema-stat__label">最近转码</span>
+      <strong class="cinema-stat__value">{{ last_job.state if last_job else '—' }}</strong>
+      <small class="cinema-stat__hint">{{ last_job.message if last_job else '暂无任务' }}</small>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">MAIN SCREEN</p><h2>光遇影院 · 主厅大屏</h2><p class="panel__subtitle">只管理主厅大屏（cinema / skyfest2026_w1）；其他放映位置已强制隐藏、不会一起生效。选片后点「换片」即只切换主厅大屏，并在事件未激活时自动激活。</p></div></div>
+    <div class="monitor-table-wrap"><table class="monitor-table mutes-table">
+      <thead><tr><th>放映位置</th><th>事件 / 状态</th><th>当前片单</th><th>循环</th><th>操作</th></tr></thead>
+      <tbody>
+      {% for e in entries %}
+        <tr>
+          <td class="cell-wrap cinema-loc-cell" data-label="放映位置"><span class="cinema-cell-lines"><strong>{{ e.label }}</strong><span class="monitor-endpoint__host">{{ e.channel }}</span></span></td>
+          <td class="cell-wrap cinema-evt-cell" data-label="事件 / 状态"><span class="cinema-cell-lines"><strong>{{ e.event_label }}</strong><span class="monitor-endpoint__host">{{ e.event }} · {{ e.status }}</span></span></td>
+          <td class="cell-wrap" data-label="当前片单">{{ e.playlist_labels|join('、') }}</td>
+          <td class="cell-nowrap" data-label="循环">{{ '是' if e.loop else '否' }}</td>
+          <td class="actions-cell" data-label="操作">
+            <form method="post" class="cinema-assign-form">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="action" value="assign">
+              <input type="hidden" name="schedule" value="{{ e.channel }}|{{ e.event }}">
+              <select name="video" aria-label="选择影片">
+                {% for v in videos %}<option value="{{ v.name }}"{% if v.name in e.playlist %} selected{% endif %}>{{ v.label }}{% if v.custom %}（自建）{% endif %}</option>{% endfor %}
+              </select>
+              <label class="cinema-loop"><input type="checkbox" name="loop" value="1"{% if e.loop %} checked{% endif %}> 循环</label>
+              <button class="button button--outline button--compact" type="submit">换片</button>
+            </form>
+            {% if not e.active %}
+            <form method="post">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="action" value="activate">
+              <input type="hidden" name="event" value="{{ e.event }}">
+              <button class="button button--quiet button--compact" type="submit">激活放映</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </section>
+
+  {% if big %}
+  <section class="panel" id="cinema-playlist">
+    <div class="panel__header"><div><p class="section-kicker">PLAYLIST</p><h2>主厅大屏 · 播放列表</h2><p class="panel__subtitle">按顺序依次播放；开启循环时播完最后一部回到第一部。增删、排序、循环设置保存后立即生效（自动激活主厅放映事件）。</p></div></div>
+    <div class="playlist-list">
+      {% for item in big.playlist_items %}
+      <div class="playlist-item">
+        <span class="playlist-index">{{ loop.index }}</span>
+        <div class="playlist-info"><strong>{{ item.label }}</strong><span class="monitor-endpoint__host">{{ item.duration }} 秒{% if item.custom %} · 自建{% endif %}</span></div>
+        <div class="playlist-ops">
+          <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="playlist_move"><input type="hidden" name="index" value="{{ loop.index0 }}"><input type="hidden" name="dir" value="up"><button class="button button--quiet button--compact" type="submit"{% if loop.first %} disabled{% endif %}>上移</button></form>
+          <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="playlist_move"><input type="hidden" name="index" value="{{ loop.index0 }}"><input type="hidden" name="dir" value="down"><button class="button button--quiet button--compact" type="submit"{% if loop.last %} disabled{% endif %}>下移</button></form>
+          <form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="playlist_remove"><input type="hidden" name="index" value="{{ loop.index0 }}"><button class="button button--outline button--compact" type="submit"{% if big.playlist_items|length <= 1 %} disabled{% endif %}>移除</button></form>
+        </div>
+      </div>
+      {% else %}<p class="monitor-empty">播放列表为空，请在下方添加影片。</p>{% endfor %}
+    </div>
+    <div class="playlist-controls">
+      <form method="post" class="cinema-assign-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="playlist_add">
+        <select name="video" aria-label="选择要添加的影片">
+          {% for v in videos %}<option value="{{ v.name }}"{% if v.name in big.playlist %} disabled{% endif %}>{{ v.label }}{% if v.custom %}（自建）{% endif %}{% if v.name in big.playlist %} · 已在列表{% endif %}</option>{% endfor %}
+        </select>
+        <button class="button button--primary button--compact" type="submit">添加到播放列表</button>
+      </form>
+      <form method="post" class="cinema-assign-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="playlist_loop">
+        <label class="cinema-loop"><input type="checkbox" name="loop" value="1"{% if big.loop %} checked{% endif %}> 循环播放</label>
+        <button class="button button--outline button--compact" type="submit">保存循环设置</button>
+      </form>
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">UPLOAD</p><h2>上传新影片</h2><p class="panel__subtitle">上传 mp4/mov/mkv 等视频，后台自动转 HLS 并直接挂到光遇影院主厅大屏循环播放。</p></div></div>
+    <form class="filter-grid mutes-form" method="post" action="{{ url_for('cinema_upload') }}" enctype="multipart/form-data">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field"><label for="cinema-slug">影片标识（英文小写）</label><input id="cinema-slug" name="slug" maxlength="41" pattern="[a-z0-9][a-z0-9_-]{1,40}" placeholder="例如 skyline_night" required></div>
+      <div class="field"><label for="cinema-file">视频文件（可选）</label><input id="cinema-file" name="video" type="file" accept="video/*"></div>
+      <div class="field"><label for="cinema-url">或视频链接（直链 mp4 / m3u8）</label><input id="cinema-url" name="videoUrl" type="url" placeholder="https://example.com/movie.mp4" autocomplete="off"></div>
+      <div class="field"><label for="cinema-duration">时长（秒，仅 m3u8 链接用）</label><input id="cinema-duration" name="duration" type="number" min="1" max="86400" value="60"></div>
+      <div class="field"><label for="cinema-loop">播放方式</label><select id="cinema-loop" name="loop"><option value="1" selected>循环播放</option><option value="0">播放一次</option></select></div>
+      <div class="filter-actions"><button class="button button--primary" type="submit">上传并挂到主厅大屏</button></div>
+    </form>
+    <p class="panel__subtitle">如果点「选择文件」打不开手机文件管理器：直接把视频的下载直链粘贴到「视频链接」里提交即可（mp4 等会自动下载转码，m3u8 直接挂载播放）；文件与链接至少填一个。</p>
+  </section>
+
+  <section class="panel" id="cinema-jobs">
+    <div class="panel__header"><div><p class="section-kicker">TRANSCODE</p><h2>转码任务</h2><p class="panel__subtitle">进度每秒自动刷新；完成后页面会自动更新。</p></div></div>
+    {% if not jobs %}
+    <p class="monitor-empty">暂无转码任务。</p>
+    {% else %}
+    <div class="monitor-table-wrap"><table class="monitor-table chat-table">
+      <thead><tr><th>标识</th><th>状态</th><th>进度</th><th>说明</th><th>挂载</th></tr></thead>
+      <tbody>{% for j in jobs %}{% set jp = 100 if j.state == 'done' else (j.progress|default(0)) %}<tr data-job-row data-job-slug="{{ j.slug }}" data-job-state="{{ j.state }}">
+        <td class="cell-nowrap" data-label="标识">{{ j.slug }}</td>
+        <td class="cell-nowrap" data-label="状态"><span class="job-state job-state--{{ j.state }}" data-job-state-label>{{ j.state }}</span></td>
+        <td class="cell-nowrap" data-label="进度"><div class="job-progress"><span class="job-progress__bar" data-job-bar data-progress="{{ jp }}"></span></div><span data-job-percent>{{ jp }}%</span></td>
+        <td class="cell-wrap" data-label="说明"><span data-job-message>{{ j.message }}{% if j.error %}：{{ j.error }}{% endif %}</span></td>
+        <td class="cell-wrap" data-label="挂载">{{ (j.target or '—')|replace('|', ' / ') }}</td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+    {% endif %}
+  </section>
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">LIBRARY</p><h2>自建影片</h2><p class="panel__subtitle">共 {{ custom_videos|length }} 部自建影片（官方影片不在此列，不可删除）。</p></div></div>
+    {% if custom_videos %}
+    <div class="monitor-table-wrap"><table class="monitor-table chat-table">
+      <thead><tr><th>名称</th><th>时长</th><th>地址</th><th>操作</th></tr></thead>
+      <tbody>{% for v in custom_videos %}<tr>
+        <td class="cell-nowrap" data-label="名称">{{ v.name }}</td>
+        <td class="cell-nowrap" data-label="时长">{{ v.duration }} 秒</td>
+        <td class="cell-wrap monitor-endpoint__host" data-label="地址">{{ v.location }}</td>
+        <td class="actions-cell" data-label="操作"><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="delete_video"><input type="hidden" name="name" value="{{ v.name }}"><button class="button button--outline button--compact" type="submit">删除</button></form></td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}<p class="monitor-empty">暂无自建影片。</p>{% endif %}
+  </section>
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">RESTORE</p><h2>恢复官方影院</h2><p class="panel__subtitle">恢复官方影片列表与排期、撤销放映事件，主厅大屏回到官方状态。</p></div></div>
+    <form method="post" action="{{ url_for('cinema_page') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="restore">
+      <button class="button button--outline" type="submit">恢复官方影院</button>
+    </form>
+  </section>
+</div>
+<script src="{{ url_for('static', filename='cinema.js', v='20261215') }}" defer></script>
+{% endblock %}

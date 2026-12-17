@@ -1,0 +1,19 @@
+{% extends 'base.html' %}
+{% block title %}染料锻造（已原生支持）{% endblock %}
+{% block content %}
+<div class="page-stack">
+  <section class="page-intro">
+    <div>
+      <p class="eyebrow">DYE FORGE · RETIRED</p>
+      <h1>染料锻造已由官方原生支持</h1>
+      <p class="page-intro__description">服务端已升级到 rc13，游戏内染料锻造由官方机制直接处理，本后台的桥接功能已停用。</p>
+    </div>
+  </section>
+  <section class="panel">
+    <h2>说明</h2>
+    <p>旧桥接只在原生接口返回 <code>invalid_currency</code>（rc12 不支持染料锻造）时生效，现已移除，避免与官方逻辑重复扣料或重复发放。</p>
+    <p>历史处理记录已归档到 <code>/opt/xysky-admin/state/dye-forge/state.json.archived-rc13</code>，如需查阅可让管理员读取该文件。</p>
+    <p>染料/染料蜡的合成消耗由官方配置 <code>data/server/vars.json</code> 控制，如需调整请在游戏配置层修改。</p>
+  </section>
+</div>
+{% endblock %}
