@@ -1,6 +1,7 @@
 # SkyLine Admin Console
 
 面向 XYSky 兼容服务端的独立运营后台与官方 API 桥接层。
+适配xysky v1.1.5-rc12版本
 
 管理后台不直接暴露 XYSky 账号服务，也不直接写主库：浏览器只访问 Flask 后台，后台通过本机 `admin-bridge` 插件调用官方 Repository、staticData、dailyQuest、eventEngine 与 WebSocket API，敏感写入会记录审计。
 
