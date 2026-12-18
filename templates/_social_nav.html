@@ -1,11 +1,12 @@
 {% macro social_tabs(active, report_count=0, moderation_count=0, behavior_count=0) -%}
 <nav class="module-tabs" aria-label="社交审核导航">
-  <a href="{{ url_for('social') }}"{% if active == 'social' %} class="is-active" aria-current="page"{% endif %}>内容审核</a>
-  <a href="{{ url_for('reports') }}"{% if active == 'reports' %} class="is-active" aria-current="page"{% endif %}>举报处理{% if report_count %} <span class="queue-count">{{ report_count }}</span>{% endif %}</a>
-  <a href="{{ url_for('chat_messages') }}"{% if active == 'chat_messages' %} class="is-active" aria-current="page"{% endif %}>聊天归档</a>
-  <a href="{{ url_for('chat_moderation') }}"{% if active == 'chat_moderation' %} class="is-active" aria-current="page"{% endif %}>消息审核{% if moderation_count %} <span class="queue-count">{{ moderation_count }}</span>{% endif %}</a>
-  <a href="{{ url_for('behavior_review') }}"{% if active == 'behavior' %} class="is-active" aria-current="page"{% endif %}>行为审核{% if behavior_count %} <span class="queue-count">{{ behavior_count }}</span>{% endif %}</a>
-  <a href="{{ url_for('social_infractions') }}"{% if active == 'social_infractions' %} class="is-active" aria-current="page"{% endif %}>违规 / 处罚</a>
-  <a href="{{ url_for('social_friends') }}"{% if active == 'social_friends' %} class="is-active" aria-current="page"{% endif %}>好友关系</a>
+  {% if 'social' in allowed_endpoints %}<a href="{{ url_for('social') }}"{% if active == 'social' %} class="is-active" aria-current="page"{% endif %}>内容审核</a>{% endif %}
+  {% if 'reports' in allowed_endpoints %}<a href="{{ url_for('reports') }}"{% if active == 'reports' %} class="is-active" aria-current="page"{% endif %}>举报处理{% if report_count %} <span class="queue-count">{{ report_count }}</span>{% endif %}</a>{% endif %}
+  {% if 'chat_messages' in allowed_endpoints %}<a href="{{ url_for('chat_messages') }}"{% if active == 'chat_messages' %} class="is-active" aria-current="page"{% endif %}>聊天归档</a>{% endif %}
+  {% if 'chat_moderation' in allowed_endpoints %}<a href="{{ url_for('chat_moderation') }}"{% if active == 'chat_moderation' %} class="is-active" aria-current="page"{% endif %}>消息审核{% if moderation_count %} <span class="queue-count">{{ moderation_count }}</span>{% endif %}</a>{% endif %}
+  {% if 'behavior_review' in allowed_endpoints %}<a href="{{ url_for('behavior_review') }}"{% if active == 'behavior' %} class="is-active" aria-current="page"{% endif %}>行为审核{% if behavior_count %} <span class="queue-count">{{ behavior_count }}</span>{% endif %}</a>{% endif %}
+  {% if 'social_infractions' in allowed_endpoints %}<a href="{{ url_for('social_infractions') }}"{% if active == 'social_infractions' %} class="is-active" aria-current="page"{% endif %}>违规 / 处罚</a>{% endif %}
+  {% if 'social_friends' in allowed_endpoints %}<a href="{{ url_for('social_friends') }}"{% if active == 'social_friends' %} class="is-active" aria-current="page"{% endif %}>好友关系</a>{% endif %}
+  {% if 'walrus_alert' in allowed_endpoints %}<a href="{{ url_for('walrus_alert') }}"{% if active == 'walrus' %} class="is-active" aria-current="page"{% endif %}>海象预警</a>{% endif %}
 </nav>
 {%- endmacro %}

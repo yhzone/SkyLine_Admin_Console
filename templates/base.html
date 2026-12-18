@@ -9,7 +9,8 @@
   <title>{% block title %}管理后台{% endblock %} · Skyline</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css', v='20261213-navfont') }}">
   {% block extra_head %}{% endblock %}
-  <script src="{{ url_for('static', filename='admin.js', v='20261206-admins') }}" defer></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='skyline.css', v='261217-1') }}">
+  <script src="{{ url_for('static', filename='admin.js', v='261217-1') }}" defer></script>
 </head>
 <body class="{% if session.get('authenticated') %}app-body{% else %}auth-body{% endif %}">
 <a class="skip-link" href="#main-content">跳转到主要内容</a>
@@ -20,7 +21,7 @@
 {% set nav = [
   ('玩家中心', 'players', [('玩家搜索', 'players_list'), ('玩家资料', 'players_profile_entry'), ('身高体型', 'player_height'), ('在线状态', 'players_online'), ('货币与奖励', 'economy'), ('染料发放', 'dyes'), ('账号绑定', 'account_binds'), ('物品/消耗品', 'player_items'), ('Buff/存档', 'player_buffs')]),
   ('任务与活动', 'calendar', [('每日任务', 'tasks_daily'), ('任务进度', 'tasks_progress'), ('季节排期', 'seasons'), ('活动日程', 'tasks_events'), ('活动预览', 'tasks_preview'), ('季节投票', 'season_vote_admin'), ('静态数据', 'tasks_static')]),
-  ('社交与审核', 'shield', [('内容审核', 'social'), ('举报处理', 'reports'), ('聊天归档', 'chat_messages'), ('消息审核', 'chat_moderation'), ('行为审核', 'behavior_review'), ('违规/处罚', 'social_infractions'), ('好友关系', 'social_friends')]),
+  ('社交与审核', 'shield', [('内容审核', 'social'), ('举报处理', 'reports'), ('聊天归档', 'chat_messages'), ('消息审核', 'chat_moderation'), ('行为审核', 'behavior_review'), ('违规/处罚', 'social_infractions'), ('好友关系', 'social_friends'), ('海象预警', 'walrus_alert')]),
   ('消息中心', 'mail', [('单人消息', 'messages_single'), ('全服邮件', 'messages_broadcast'), ('消息状态', 'messages_status'), ('MOTD 公告', 'motd')]),
   ('实时通知', 'bell', [('单人 WebSocket 通知', 'notify_single'), ('全服广播', 'notify_broadcast'), ('在线聊天公告', 'online_notice')]),
   ('视频', 'activity', [('影院管理', 'cinema_page')])
@@ -28,7 +29,7 @@
 {% set crumb_map = [
   ('/admin/players', '玩家中心'), ('/admin/economy', '玩家中心'), ('/admin/account-binds', '玩家中心'),
   ('/admin/tasks', '任务与活动'), ('/admin/seasons', '任务与活动'), ('/admin/season-vote', '任务与活动'),
-  ('/admin/social', '社交与审核'), ('/admin/reports', '社交与审核'), ('/admin/chat-messages', '社交与审核'),
+  ('/admin/social', '社交与审核'), ('/admin/reports', '社交与审核'), ('/admin/chat-messages', '社交与审核'), ('/admin/walrus', '社交与审核'),
   ('/admin/chat-moderation', '社交与审核'), ('/admin/behavior', '社交与审核'),
   ('/admin/mutes', '禁言管理'),
   ('/admin/messages', '消息中心'), ('/admin/motd', '消息中心'),
@@ -72,7 +73,7 @@
   </aside>
   <button class="mobile-menu-backdrop" type="button" aria-label="关闭菜单" tabindex="-1"></button>
   <div class="admin-main">
-    <header class="topbar"><button class="mobile-menu-toggle" type="button" aria-label="打开菜单" aria-controls="sidebar-nav" aria-expanded="false">☰</button><div class="topbar__crumb">{% if crumb.group %}<a href="{{ url_for('dashboard') }}">总览</a><b>/</b><strong>{{ crumb.group }}</strong>{% elif request.endpoint != 'dashboard' %}<a href="{{ url_for('dashboard') }}">总览</a><b>/</b><strong>{{ self.title() }}</strong>{% else %}<strong>总览</strong>{% endif %}</div><div class="topbar__tools"><span class="topbar-online"><i></i>在线</span><div class="admin-chip"><span class="admin-chip__avatar">T</span><span><b>{{ session.get('admin_user') or 'admin' }}</b><small>{% if is_super_admin %}主管理员{% else %}子账号{% endif %}</small></span></div></div></header>
+    <header class="topbar"><button class="mobile-menu-toggle" type="button" aria-label="打开菜单" aria-controls="sidebar-nav" aria-expanded="false">☰</button><div class="topbar__crumb">{% if crumb.group %}<a href="{{ url_for('dashboard') }}">总览</a><b>/</b><strong>{{ crumb.group }}</strong>{% elif request.endpoint != 'dashboard' %}<a href="{{ url_for('dashboard') }}">总览</a><b>/</b><strong>{{ self.title() }}</strong>{% else %}<strong>总览</strong>{% endif %}</div><div class="topbar__tools"><span class="topbar-online"><i></i>在线</span><div class="admin-chip"><span class="admin-chip__avatar" aria-hidden="true">{{ (session.get('admin_user') or 'admin')[:1]|upper }}</span><span><b>{{ session.get('admin_user') or 'admin' }}</b><small>{% if is_super_admin %}主管理员{% else %}子账号{% endif %}</small></span></div></div></header>
 {% endif %}
 <main id="main-content" class="{% if session.get('authenticated') %}main-content{% else %}auth-main{% endif %}" tabindex="-1">
 {% with messages = get_flashed_messages(with_categories=true) %}{% if messages %}<div class="flash-list" aria-label="消息通知">{% for category, message in messages %}<div class="flash flash--{% if category in ['error', 'danger'] %}error{% elif category == 'success' %}success{% else %}info{% endif %}" role="status">{{ message }}</div>{% endfor %}</div>{% endif %}{% endwith %}

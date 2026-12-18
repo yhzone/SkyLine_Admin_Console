@@ -5,7 +5,7 @@
 
 管理后台不直接暴露 XYSky 账号服务，也不直接写主库：浏览器只访问 Flask 后台，后台通过本机 `admin-bridge` 插件调用官方 Repository、staticData、dailyQuest、eventEngine 与 WebSocket API，敏感写入会记录审计。
 
-- 当前版本：`2.15.0`
+- 当前版本：`2.16.0`
 - 技术栈：Python 3.12、Flask 3、Gunicorn、SQLite
 - 桥接插件：`admin-bridge` v2.4.0（XYSky 插件 API 1.1.x，Node.js 22）
 - 许可：AGPL-3.0

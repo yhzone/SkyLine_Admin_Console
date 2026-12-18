@@ -17,21 +17,25 @@
   <section class="overview-kpis" aria-label="关键指标">
     <article class="overview-kpi">
       <span class="overview-kpi__label">用户总数</span>
+      {{ nav_icon('players') }}
       <strong id="overview-users">{{ summary.user_count }}</strong>
       <span class="overview-kpi__meta">已注册账号</span>
     </article>
     <article class="overview-kpi overview-kpi--green">
       <span class="overview-kpi__label">有效在线</span>
+      {{ nav_icon('activity') }}
       <strong id="overview-online">{{ summary.online_count }}</strong>
       <span class="overview-kpi__meta">{{ online_source }}</span>
     </article>
     <article class="overview-kpi">
       <span class="overview-kpi__label">QWD 房间</span>
+      {{ nav_icon('server') }}
       <strong id="overview-qwd-rooms">{{ qwd_rooms }}</strong>
-      <span class="overview-kpi__meta" id="overview-qwd-meta">健康 {{ qwd_healthy|default('—', true) }}/{{ qwd_nodes|default('—', true) }} · {{ qwd_rooms }} 房间</span>
+      <span class="overview-kpi__meta" id="overview-qwd-meta">健康 {{ qwd_healthy if qwd_healthy is number else '—' }}/{{ qwd_nodes if qwd_nodes is number else '—' }} · {{ qwd_rooms }} 房间</span>
     </article>
     <article class="overview-kpi {{ 'overview-kpi--alert' if not official_ok else '' }}" id="overview-official-card">
       <span class="overview-kpi__label">账号服务</span>
+      {{ nav_icon('shield') }}
       <strong id="overview-official">{{ '正常' if official_ok else '异常' }}</strong>
       <span class="overview-kpi__meta">服务连接状态</span>
     </article>
@@ -46,24 +50,24 @@
         <div class="overview-live-grid">
           <article class="overview-metric">
             <span class="overview-metric__label">CPU</span>
-            <strong id="overview-cpu">{{ monitor_snapshot.host.cpu_percent|default('—', true) }}%</strong>
+            <strong id="overview-cpu">{{ (monitor_snapshot.host.cpu_percent ~ '%') if monitor_snapshot.host.cpu_percent is number else '—' }}</strong>
             <span class="overview-meter"><i id="overview-cpu-bar" data-width="{{ monitor_snapshot.host.cpu_percent or 0 }}"></i></span>
           </article>
           <article class="overview-metric">
             <span class="overview-metric__label">内存</span>
-            <strong id="overview-memory">{{ monitor_snapshot.host.memory.used_percent|default('—', true) }}%</strong>
+            <strong id="overview-memory">{{ (monitor_snapshot.host.memory.used_percent ~ '%') if monitor_snapshot.host.memory.used_percent is number else '—' }}</strong>
             <span class="overview-meter"><i id="overview-memory-bar" data-width="{{ monitor_snapshot.host.memory.used_percent or 0 }}"></i></span>
             <span class="overview-metric__note" id="overview-memory-detail">{{ monitor_snapshot.host.memory.used_bytes|human_bytes }} / {{ monitor_snapshot.host.memory.total_bytes|human_bytes }}</span>
           </article>
           <article class="overview-metric">
             <span class="overview-metric__label">Swap</span>
-            <strong id="overview-swap">{{ monitor_snapshot.host.swap.used_percent|default('—', true) }}%</strong>
+            <strong id="overview-swap">{{ (monitor_snapshot.host.swap.used_percent ~ '%') if monitor_snapshot.host.swap.used_percent is number else '—' }}</strong>
             <span class="overview-meter"><i id="overview-swap-bar" data-width="{{ monitor_snapshot.host.swap.used_percent or 0 }}"></i></span>
             <span class="overview-metric__note" id="overview-swap-detail">{{ monitor_snapshot.host.swap.used_bytes|human_bytes }} / {{ monitor_snapshot.host.swap.total_bytes|human_bytes }}</span>
           </article>
           <article class="overview-metric">
             <span class="overview-metric__label">磁盘</span>
-            <strong id="overview-disk">{{ monitor_snapshot.host.disk.used_percent|default('—', true) }}%</strong>
+            <strong id="overview-disk">{{ (monitor_snapshot.host.disk.used_percent ~ '%') if monitor_snapshot.host.disk.used_percent is number else '—' }}</strong>
             <span class="overview-meter"><i id="overview-disk-bar" data-width="{{ monitor_snapshot.host.disk.used_percent or 0 }}"></i></span>
             <span class="overview-metric__note" id="overview-disk-detail">{{ monitor_snapshot.host.disk.available_bytes|human_bytes }} 可用</span>
           </article>
@@ -79,9 +83,9 @@
           </article>
         </div>
         <div class="overview-live-foot">
-          <span>QWD <b id="overview-qwd-healthy">{{ qwd_healthy|default('—', true) }}</b> 健康节点</span>
-          <span>错误信号 <b id="overview-errors">{{ monitor_snapshot.faults.error_count|default('—', true) }}</b></span>
-          <span>授权相关 <b id="overview-auth">{{ monitor_snapshot.faults.authorization_count|default('—', true) }}</b></span>
+          <span>QWD <b id="overview-qwd-healthy">{{ qwd_healthy if qwd_healthy is number else '—' }}</b> 健康节点</span>
+          <span>错误信号 <b id="overview-errors">{{ monitor_snapshot.faults.error_count if monitor_snapshot.faults.error_count is number else '—' }}</b></span>
+          <span>授权相关 <b id="overview-auth">{{ monitor_snapshot.faults.authorization_count if monitor_snapshot.faults.authorization_count is number else '—' }}</b></span>
         </div>
       </section>
 
@@ -155,5 +159,5 @@
     </aside>
   </div>
 </div>
-<script src="{{ url_for('static', filename='overview.js', v='20261204-overview-live') }}" defer></script>
+<script src="{{ url_for('static', filename='overview.js', v='261217-1') }}" defer></script>
 {% endblock %}

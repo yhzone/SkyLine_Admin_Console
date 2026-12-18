@@ -5,25 +5,36 @@
   var backdrop = document.querySelector('.mobile-menu-backdrop');
   var close = document.querySelector('.sidebar__close');
   if (!toggle || !sidebar || !backdrop) return;
+  var mobile = window.matchMedia('(max-width: 760px)');
+  var main = document.querySelector('.admin-main');
   function closeMenu() {
+    var wasOpen = document.body.classList.contains('menu-open');
+    if (main) main.inert = false;
+    if (wasOpen && mobile.matches) toggle.focus({preventScroll: true});
     document.body.classList.remove('menu-open');
     toggle.setAttribute('aria-expanded', 'false');
     toggle.setAttribute('aria-label', '打开菜单');
-    sidebar.setAttribute('aria-hidden', 'true');
+    sidebar.setAttribute('aria-hidden', String(mobile.matches));
   }
   function openMenu() {
     document.body.classList.add('menu-open');
     toggle.setAttribute('aria-expanded', 'true');
     toggle.setAttribute('aria-label', '关闭菜单');
     sidebar.setAttribute('aria-hidden', 'false');
+    if (close) close.focus({preventScroll: true});
+    if (main) main.inert = true;
+    var active = sidebar.querySelector('.is-active');
+    if (active) active.scrollIntoView({block:'nearest'});
   }
   toggle.addEventListener('click', function () { document.body.classList.contains('menu-open') ? closeMenu() : openMenu(); });
   backdrop.addEventListener('click', closeMenu);
   if (close) close.addEventListener('click', closeMenu);
   sidebar.querySelectorAll('a').forEach(function (link) { link.addEventListener('click', closeMenu); });
   document.addEventListener('keydown', function (event) { if (event.key === 'Escape') closeMenu(); });
-  window.addEventListener('resize', function () { if (window.innerWidth > 760) closeMenu(); });
-  if (window.innerWidth <= 760) sidebar.setAttribute('aria-hidden', 'true');
+  if (mobile.addEventListener) mobile.addEventListener('change', closeMenu);
+  else mobile.addListener(closeMenu);
+  window.addEventListener('pagehide', closeMenu);
+  closeMenu();
 }());
 
 (function () {

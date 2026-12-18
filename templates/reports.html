@@ -23,8 +23,10 @@
     <form class="filter-grid" method="get">
       <div class="field"><label for="report-state">状态</label><select id="report-state" name="state"><option value="">全部状态</option><option value="open" {% if selected_state == 'open' %}selected{% endif %}>待处理</option><option value="resolved" {% if selected_state == 'resolved' %}selected{% endif %}>已处理</option><option value="dismissed" {% if selected_state == 'dismissed' %}selected{% endif %}>已驳回</option></select></div>
       <div class="field"><label for="report-type">类型</label><select id="report-type" name="type"><option value="">全部类型</option>{% for type in types %}<option value="{{ type }}" {% if type == selected_type %}selected{% endif %}>{{ type }}</option>{% endfor %}</select></div>
+      {% if is_super_admin %}
       <div class="field"><label for="report-offender">被举报玩家 ID</label><input id="report-offender" name="offender" value="{{ offender }}" maxlength="128"></div>
       <div class="field"><label for="report-reporter">举报人 ID</label><input id="report-reporter" name="reporter" value="{{ reporter }}" maxlength="128"></div>
+      {% endif %}
       <div class="field"><label for="report-feed">社交内容 ID</label><input id="report-feed" name="feed" value="{{ feed }}" maxlength="160"></div>
       <div class="field"><label for="report-search">举报说明关键词</label><input id="report-search" name="search" value="{{ search }}" maxlength="120"></div>
       <div class="field"><label for="report-sort">排序</label><select id="report-sort" name="sort"><option value="newest" {% if sort == 'newest' %}selected{% endif %}>待处理优先 / 最新</option><option value="oldest" {% if sort == 'oldest' %}selected{% endif %}>待处理优先 / 最早</option></select></div>
@@ -47,7 +49,8 @@
       </header>
       <dl class="moderation-meta"><div><dt>类型</dt><dd>{{ value(report.report_type) }}</dd></div><div><dt>社交内容</dt><dd>{{ value(report.social_feed_id) }}</dd></div><div><dt>聊天引用</dt><dd>{{ value(report.chat_msg) }}</dd></div></dl>
       <p class="moderation-card__message">{{ value(report.message, '未填写说明') }}</p>
-      <div class="moderation-card__actions"><a class="button button--quiet" href="{{ url_for('chat_messages', player=report.offender_id, range='30d') }}">查看被举报玩家完整聊天记录</a></div>
+      {% if show_chat_context %}
+      <div class="moderation-card__actions">{% if is_super_admin %}<a class="button button--quiet" href="{{ url_for('chat_messages', player=report.offender_id, range='30d') }}">查看被举报玩家完整聊天记录</a>{% else %}<a class="button button--quiet" href="{{ url_for('chat_messages') }}">打开聊天归档</a>{% endif %}</div>
       <details class="flag-box report-fold">
         <summary class="flag-box__summary"><span class="flag-box__title">被举报玩家近期消息</span><span class="flag-box__hint">{{ report_messages[report.id]|length }} 条 · 举报前 7 天</span></summary>
         <div class="flag-box__body report-chat-context" aria-label="被举报玩家近期聊天">
@@ -60,7 +63,8 @@
         {% else %}<p class="empty-state">该时间范围内没有已归档的账号聊天。</p>{% endfor %}
         </div>
       </details>
-      {% set behavior = report_behaviors.get(report.offender_id, {}) %}
+      {% endif %}
+      {% set behavior = report.behavior if report.behavior is defined else report_behaviors.get(report.offender_id, {}) %}
       <details class="flag-box report-fold">
         <summary class="flag-box__summary"><span class="flag-box__title">近 7 天异常行为</span><span class="flag-box__hint">{% if behavior and behavior.events %}风险 {{ behavior.total_score }} · 事件 {{ behavior.events }} 次{% else %}无记录{% endif %}</span></summary>
         <div class="flag-box__body report-chat-context" aria-label="被举报玩家近 7 天异常行为">
@@ -79,7 +83,7 @@
         {% else %}
         <p class="muted-line">近 7 天没有异常行为记录。</p>
         {% endif %}
-        <div class="moderation-card__actions"><a class="button button--quiet" href="{{ url_for('behavior_review', player=report.offender_id) }}">查看行为审核记录</a></div>
+        <div class="moderation-card__actions">{% if is_super_admin %}<a class="button button--quiet" href="{{ url_for('behavior_review', player=report.offender_id) }}">查看行为审核记录</a>{% else %}<a class="button button--quiet" href="{{ url_for('behavior_review') }}">查看行为审核记录</a>{% endif %}</div>
         </div>
       </details>
       {% if report.state == 'open' %}
@@ -95,6 +99,6 @@
     </div></div>
     {% endif %}
   </section>
-  {% set ops_actions = ['chat-messages', 'chat-violation', 'reports', 'infractions', 'infraction-create', 'infraction-revoke', 'friends', 'friend-operation', 'social-feeds', 'social-state'] %}{% set ops_title = '社交与审核官方操作' %}{% include '_ops_panel.html' %}
+  {% if is_super_admin %}{% set ops_actions = ['chat-messages', 'chat-violation', 'reports', 'infractions', 'infraction-create', 'infraction-revoke', 'friends', 'friend-operation', 'social-feeds', 'social-state'] %}{% set ops_title = '社交与审核官方操作' %}{% include '_ops_panel.html' %}{% endif %}
 </div>
 {% endblock %}

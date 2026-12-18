@@ -8,12 +8,26 @@ var refreshing = false;
 
 function setText(id, value) {
   var element = document.getElementById(id);
-  if (element) element.textContent = value;
+  if (!element) return;
+  if (id === 'overview-errors' || id === 'overview-auth') {
+    element.classList.toggle('has-errors', Number(value) > 0);
+  }
+  if (element.textContent === String(value)) return;
+  element.textContent = value;
+  if (element.closest('.overview-kpi') && element.animate && !document.hidden &&
+      window.matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+    element.animate([{transform:'translateY(3px)'}, {transform:'none'}],
+                    {duration:250, easing:'ease-out'});
+  }
 }
 
 function setWidth(id, value) {
   var element = document.getElementById(id);
-  if (element) element.style.width = (finite(value) ? Math.max(0, Math.min(100, value)) : 0) + '%';
+  if (!element) return;
+  var percent = finite(value) ? Math.max(0, Math.min(100, value)) : 0;
+  element.style.width = percent + '%';
+  element.classList.toggle('is-high', percent >= 80 && percent < 95);
+  element.classList.toggle('is-critical', percent >= 95);
 }
 
 function finite(value) {

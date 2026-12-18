@@ -1,0 +1,64 @@
+{% extends 'base.html' %}
+{% block title %}染料发放{% endblock %}
+{% block content %}
+<div class="page-stack">
+  <section class="page-intro">
+    <div>
+      <p class="eyebrow">DYE GRANTS</p>
+      <h1>染料发放</h1>
+      <p class="page-intro__description">通过官方货币接口发放染料；单人立即生效，全服按每批 50 人执行。</p>
+    </div>
+  </section>
+
+  {% if result %}
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">RESULT</p><h2>发放结果</h2>
+      {% if result.mode == 'all' %}
+      <p class="panel__subtitle">已处理 {{ result.processed }} / {{ result.totalUsers }} 人 · 操作 {{ result.operations }} 次 · 每种 {{ result.amount }} 个</p>
+      {% else %}
+      <p class="panel__subtitle">玩家 {{ result.userId }} · 成功 {{ result.operations }} / {{ result.fieldsCount }} 种 · 每种 {{ result.amount }} 个</p>
+      {% endif %}
+    </div></div>
+    {% if result.failures %}<p class="module-note">失败：{{ result.failures|join('；') }}</p>{% endif %}
+    {% if pending %}
+    <form method="post" class="account-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="target" value="all">
+      <input type="hidden" name="confirm" value="全服发放染料">
+      <input type="hidden" name="amount" value="{{ pending.amount }}">
+      <input type="hidden" name="offset" value="{{ pending.offset }}">
+      {% for field in pending.selected %}<input type="hidden" name="fields" value="{{ field }}">{% endfor %}
+      <div class="account-form__actions"><button class="button button--primary" type="submit">继续下一批</button></div>
+    </form>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">GRANT</p><h2>发放设置</h2><p class="panel__subtitle">选择染料与数量；全服发放需输入确认文字。</p></div></div>
+    <form method="post" class="account-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="bulk-target">
+        <label class="bulk-target__option"><input type="radio" name="target" value="single" checked><span><b>单个玩家</b><small>按玩家 ID 发放</small></span></label>
+        <label class="bulk-target__option"><input type="radio" name="target" value="all"><span><b>全服玩家</b><small>每批 50 人，可继续下一批</small></span></label>
+      </div>
+      <div class="account-form__row">
+        <div class="field"><label for="user_id">玩家 ID</label><input id="user_id" name="user_id" list="dye-users" placeholder="UUID 或从列表选择" maxlength="64"></div>
+        <div class="field"><label for="amount">每种数量</label><input id="amount" name="amount" type="number" min="1" max="1000000" value="99" required></div>
+        <div class="field"><label for="confirm">全服确认</label><input id="confirm" name="confirm" placeholder="全服发放染料" maxlength="32"></div>
+      </div>
+      <div class="perm-card">
+        <div class="panel__header"><div><p class="section-kicker">DYES</p><h2>染料清单（{{ dyes|length }}）</h2></div></div>
+        <div class="bulk-checklist">
+          {% for item in dyes %}
+          <label class="bulk-item"><input type="checkbox" name="fields" value="{{ item.field }}" checked><span><b>{{ item.name }}</b><small>{{ item.field }}</small></span></label>
+          {% endfor %}
+        </div>
+      </div>
+      {% if users_error %}<p class="module-note">读取玩家列表失败：{{ users_error }}</p>{% endif %}
+      <div class="account-form__actions"><button class="button button--primary" type="submit">发放染料</button></div>
+    </form>
+    <datalist id="dye-users">{% for user in users %}<option value="{{ user.user_id }}">{{ user.username or user.user_id }}</option>{% endfor %}</datalist>
+  </section>
+</div>
+{% endblock %}

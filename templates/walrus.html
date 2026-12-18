@@ -1,0 +1,106 @@
+{% extends 'base.html' %}
+{% from '_social_nav.html' import social_tabs with context %}
+{% block title %}海象预警{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static', filename='mutes.css', v='20261217-walrus1') }}">{% endblock %}
+{% block content %}
+<div class="page-stack page-stack--compact mutes-page walrus-page">
+  <section class="page-intro">
+    <div>
+      <p class="eyebrow">WALRUS WARNING</p>
+      <h1>海象预警系统</h1>
+      <p class="page-intro__description">查看预警统计、规则设置与禁言记录。</p>
+    </div>
+  </section>
+
+  {{ social_tabs('walrus') }}
+
+  <section class="overview-kpis" aria-label="海象预警概览">
+    <div class="overview-kpi"><span class="overview-kpi__label">规则状态</span><strong>{{ '已启用' if rule.enabled else '已停用' }}</strong><span class="overview-kpi__meta">窗口 {{ window_hours }} 小时 · 阈值 {{ threshold }} 次</span></div>
+    <div class="overview-kpi"><span class="overview-kpi__label">窗口内辱骂次数</span><strong>{{ abuse_total }}</strong><span class="overview-kpi__meta">涉及 {{ abuse_users }} 名玩家（含断句）</span></div>
+    <div class="overview-kpi"><span class="overview-kpi__label">累计预警触发</span><strong>{{ total_triggers }}</strong><span class="overview-kpi__meta">今日 {{ today_triggers }} 次 · 已发警告 {{ warnings_sent }} 条</span></div>
+    <div class="overview-kpi overview-kpi--alert"><span class="overview-kpi__label">海象禁言中</span><strong>{{ active_walrus_count }}</strong><span class="overview-kpi__meta">当前禁言用户 {{ mutes|length }} 人</span></div>
+  </section>
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">RULE</p><h2>预警规则</h2><p class="panel__subtitle">首次禁言 {{ rule.base_mute_hours }} 小时，每次递增 {{ rule.step_mute_hours }} 小时，递增累计周期 {{ rule.repeat_window_days }} 天；最近更新：{% if rule.updated_at %}{{ rule.updated_at|date_time }} · {{ rule.updated_by or 'system' }}{% else %}尚未修改{% endif %}。</p></div></div>
+    <form method="post" class="filter-grid">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="save">
+      <div class="field"><label for="walrus-enabled">自动检测与处罚</label><label class="cinema-loop"><input id="walrus-enabled" type="checkbox" name="enabled" value="1"{% if rule.enabled %} checked{% endif %}> 启用海象预警</label></div>
+      <div class="field"><label for="walrus-window">统计窗口（小时）</label><input id="walrus-window" name="window_hours" type="number" min="1" max="720" value="{{ rule.window_hours }}" required></div>
+      <div class="field"><label for="walrus-threshold">触发辱骂次数</label><input id="walrus-threshold" name="threshold" type="number" min="1" max="100" value="{{ rule.threshold }}" required></div>
+      <div class="field"><label for="walrus-base">首次禁言时长（小时）</label><input id="walrus-base" name="base_mute_hours" type="number" min="1" max="8760" value="{{ rule.base_mute_hours }}" required></div>
+      <div class="field"><label for="walrus-step">每次递增时长（小时）</label><input id="walrus-step" name="step_mute_hours" type="number" min="0" max="8760" value="{{ rule.step_mute_hours }}" required></div>
+      <div class="field"><label for="walrus-repeat">递增累计周期（天）</label><input id="walrus-repeat" name="repeat_window_days" type="number" min="1" max="365" value="{{ rule.repeat_window_days }}" required></div>
+      <div class="field"><label for="walrus-split">断句检测</label><label class="cinema-loop"><input id="walrus-split" type="checkbox" name="split_enabled" value="1"{% if rule.split_enabled %} checked{% endif %}> 启用断句检测</label></div>
+      <div class="field"><label for="walrus-split-gap">断句最大间隔（秒）</label><input id="walrus-split-gap" name="split_gap_seconds" type="number" min="3" max="300" value="{{ rule.split_gap_seconds }}" required></div>
+      <div class="field"><label for="walrus-reminder-subject">辱骂提醒邮件标题</label><input id="walrus-reminder-subject" name="reminder_subject" maxlength="120" value="{{ rule.reminder_subject }}"></div>
+      <div class="field"><label for="walrus-reminder-body">辱骂提醒邮件正文</label><textarea id="walrus-reminder-body" name="reminder_body" rows="3" maxlength="1200">{{ rule.reminder_body }}</textarea></div>
+      <div class="field"><label for="walrus-subject">处罚通知邮件标题</label><input id="walrus-subject" name="warning_subject" maxlength="120" value="{{ rule.warning_subject }}"></div>
+      <div class="field"><label for="walrus-body">处罚通知邮件正文</label><textarea id="walrus-body" name="warning_body" rows="4" maxlength="1200">{{ rule.warning_body }}</textarea></div>
+      <div class="filter-actions"><button class="button button--primary" type="submit">保存规则</button></div>
+    </form>
+    <p class="panel__subtitle">每次识别到新的辱骂消息都会发送提醒邮件；达到阈值时追加处罚通知并禁言。断句检测仅在海象内生效，不影响消息审核。提醒邮件占位符：<code>{count}</code>、<code>{window}</code>、<code>{threshold}</code>；处罚邮件占位符：<code>{count}</code>、<code>{window}</code>、<code>{hours}</code>、<code>{until}</code>、<code>{level}</code>。</p>
+  </section>
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">MUTED USERS</p><h2>禁言中用户</h2><p class="panel__subtitle">当前禁言中的玩家，可在此解除禁言。</p></div></div>
+    {% if mute_error %}<p class="monitor-empty">禁言列表读取失败：{{ mute_error }}</p>
+    {% elif mutes %}
+    <div class="monitor-table-wrap"><table class="monitor-table mutes-table">
+      <thead><tr><th>玩家</th><th>用户 ID</th><th>来源</th><th>禁言原因</th><th>解禁时间</th><th>操作</th></tr></thead>
+      <tbody>
+      {% for m in mutes %}
+        <tr>
+          <td class="cell-nowrap" data-label="玩家">{{ m.name }}</td>
+          <td class="monitor-endpoint__host cell-nowrap" data-label="用户 ID">{{ m.userId }}</td>
+          <td class="cell-nowrap" data-label="来源">{{ m.source }}</td>
+          <td class="cell-wrap" data-label="禁言原因">{{ m.reason or '—' }}</td>
+          <td class="cell-nowrap" data-label="解禁时间">{{ m.until_label }}</td>
+          <td class="actions-cell" data-label="操作"><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="unmute"><input type="hidden" name="user_id" value="{{ m.userId }}"><input type="hidden" name="trigger_id" value="{{ m.trigger_id }}"><button class="button button--outline button--compact" type="submit">解除禁言</button></form></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% else %}<p class="monitor-empty">当前没有禁言中的用户。</p>{% endif %}
+  </section>
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">TOP ABUSERS</p><h2>近 {{ window_hours }} 小时辱骂次数排行</h2><p class="panel__subtitle">含断句检测，最多显示 20 人。</p></div></div>
+    {% if top_abusers %}
+    <div class="monitor-table-wrap"><table class="monitor-table mutes-table">
+      <thead><tr><th>玩家</th><th>用户 ID</th><th>辱骂消息数</th><th>最近命中</th><th>状态</th></tr></thead>
+      <tbody>{% for row in top_abusers %}<tr>
+        <td class="cell-nowrap" data-label="玩家">{{ row.name }}</td>
+        <td class="monitor-endpoint__host cell-nowrap" data-label="用户 ID">{{ row.sender_id }}</td>
+        <td class="cell-nowrap" data-label="辱骂消息数"><strong>{{ row.count }}</strong> / {{ threshold }}</td>
+        <td class="cell-nowrap" data-label="最近命中">{{ row.last_label }}</td>
+        <td class="cell-nowrap" data-label="状态">{{ row.state_label }}</td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}<p class="monitor-empty">统计窗口内暂无辱骂命中记录。</p>{% endif %}
+  </section>
+
+  <section class="panel">
+    <div class="panel__header"><div><p class="section-kicker">TRIGGERS</p><h2>预警触发记录</h2><p class="panel__subtitle">最近 100 条触发记录。</p></div></div>
+    {% if triggers %}
+    <div class="monitor-table-wrap"><table class="monitor-table mutes-table">
+      <thead><tr><th>触发时间</th><th>玩家</th><th>用户 ID</th><th>辱骂次数</th><th>处罚等级</th><th>禁言时长</th><th>解禁时间</th><th>警告</th><th>状态</th><th>操作</th></tr></thead>
+      <tbody>{% for t in triggers %}<tr>
+        <td class="cell-nowrap" data-label="触发时间">{{ t.triggered_label }}</td>
+        <td class="cell-nowrap" data-label="玩家">{{ t.name }}</td>
+        <td class="monitor-endpoint__host cell-nowrap" data-label="用户 ID">{{ t.user_id }}</td>
+        <td class="cell-nowrap" data-label="辱骂次数">{{ t.abuse_count }}</td>
+        <td class="cell-nowrap" data-label="处罚等级">第 {{ t.offense_level }} 次</td>
+        <td class="cell-nowrap" data-label="禁言时长">{{ t.mute_hours }} 小时</td>
+        <td class="cell-nowrap" data-label="解禁时间">{{ t.until_label }}</td>
+        <td class="cell-nowrap" data-label="警告">{% if t.warning_sent %}已发送{% else %}未发送{% if t.warning_error %}（{{ t.warning_error }}）{% endif %}{% endif %}</td>
+        <td class="cell-nowrap" data-label="状态">{{ t.status_label }}</td>
+        <td class="actions-cell" data-label="操作">{% if t.status == 'muted' and t.mute_until and t.mute_until > now %}<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="unmute"><input type="hidden" name="user_id" value="{{ t.user_id }}"><input type="hidden" name="trigger_id" value="{{ t.trigger_id }}"><button class="button button--outline button--compact" type="submit">解除禁言</button></form>{% else %}—{% endif %}</td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}<p class="monitor-empty">还没有预警触发记录。</p>{% endif %}
+  </section>
+
+</div>
+{% endblock %}

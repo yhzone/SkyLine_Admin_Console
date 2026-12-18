@@ -106,6 +106,13 @@ INFRACTION_DURATIONS = (
 )
 INFRACTION_STATUS_LABELS = {'active': '生效中', 'expired': '已过期', 'revoked': '已解除'}
 BEIJING_TZ = timezone(timedelta(hours=8))
+WALRUS_DEFAULT_SUBJECT = '海象预警提醒'
+WALRUS_DEFAULT_BODY = ('您好，系统检测到您近期在聊天中多次出现辱骂言论（{window} 小时内 {count} 次）。\n'
+                       '根据海象预警规则，您的账号已被禁言 {hours} 小时，解禁时间：{until}（北京时间）。\n'
+                       '请遵守社区规范，后续再次触发将递增处罚。')
+WALRUS_DEFAULT_REMINDER_SUBJECT = '海象预警提醒'
+WALRUS_DEFAULT_REMINDER_BODY = ('您好，系统检测到您的聊天内容包含辱骂言论（{window} 小时内第 {count} 次，当前阈值 {threshold} 次）。\n'
+                                '请立即停止不当言论，遵守社区规范。')
 MONITOR_UNITS = (
     ('sky-xysky', '账号服务'),
     *((udp_room_unit(port), f'UDP 房间 {port}') for port in UDP_ROOM_PORTS),
@@ -191,6 +198,7 @@ ADMIN_PERMISSIONS = {
     'players': '玩家中心',
     'tasks': '任务与活动',
     'social': '社交与审核',
+    'chat_archive': '聊天归档',
     'mute': '禁言管理',
     'cinema': '影院管理',
     'messages': '消息中心',
@@ -208,7 +216,8 @@ ADMIN_PERMISSION_HINTS = {
     'players': '玩家资料、货币、物品、Buff 与会话',
     'tasks': '每日任务、季节排期、活动与季节投票',
     'social': '内容审核、举报、消息审核、行为审核',
-    'mute': '玩家禁言设置、解除与聊天归档查询',
+    'chat_archive': '聊天归档页面、举报聊天上下文与官方聊天记录查询',
+    'mute': '玩家禁言设置与解除（聊天归档需单独授权）',
     'cinema': '光遇影院影片上传、放映频道排期与恢复官方',
     'messages': '单人消息、全服邮件、MOTD',
     'notify': 'WebSocket 通知与全服广播',
@@ -221,6 +230,7 @@ ADMIN_PERMISSION_HINTS = {
 
 PERMISSION_PREFIXES = (
     ('/admin/admins', 'admins'),
+    ('/admin/walrus', 'admins'),
     ('/admin/ban-requests', 'dashboard'),
     ('/admin/api/overview', 'dashboard'),
     ('/admin/incidents', 'monitor'),
@@ -238,11 +248,12 @@ PERMISSION_PREFIXES = (
     ('/admin/tasks', 'tasks'),
     ('/admin/seasons', 'tasks'),
     ('/admin/season-vote', 'tasks'),
+    ('/admin/social/chat', 'chat_archive'),
     ('/admin/social', 'social'),
     ('/admin/reports', 'social'),
     ('/admin/mutes', 'mute'),
     ('/admin/cinema', 'cinema'),
-    ('/admin/chat-messages', 'social'),
+    ('/admin/chat-messages', 'chat_archive'),
     ('/admin/chat-moderation', 'social'),
     ('/admin/behavior', 'social'),
     ('/admin/messages', 'messages'),
@@ -275,7 +286,7 @@ NAV_ENDPOINT_MODULES = {
     'user_detail': 'players', 'player_profile': 'players',
     'tasks_daily': 'tasks', 'tasks_progress': 'tasks', 'seasons': 'tasks', 'tasks_events': 'tasks',
     'tasks_preview': 'tasks', 'season_vote_admin': 'tasks', 'tasks_static': 'tasks',
-    'social': 'social', 'reports': 'social', 'chat_messages': 'social', 'chat_moderation': 'social',
+    'social': 'social', 'reports': 'social', 'chat_messages': 'chat_archive', 'chat_moderation': 'social',
     'behavior_review': 'social', 'social_infractions': 'social', 'social_friends': 'social',
     'social_mutes': 'mute',
     'cinema_page': 'cinema', 'cinema_upload': 'cinema',
@@ -288,6 +299,7 @@ NAV_ENDPOINT_MODULES = {
     'nodes_page': 'nodes', 'nodes_data': 'nodes', 'nodes_merge': 'nodes',
     'trends_page': 'trends', 'trends_data': 'trends',
     'admin_accounts': 'admins',
+    'walrus_alert': 'admins',
 }
 
 SEASON_NAMES = {
@@ -879,6 +891,85 @@ def ensure_ban_requests_schema(database):
         writer.execute('CREATE INDEX IF NOT EXISTS idx_ban_requests_status ON ban_requests(status, created_at DESC)')
 
 
+def ensure_walrus_schema(database):
+    path = Path(database).resolve()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(path, timeout=10)) as writer, writer:
+        writer.execute('''CREATE TABLE IF NOT EXISTS walrus_rule (
+            id INTEGER PRIMARY KEY CHECK(id=1),
+            enabled INTEGER NOT NULL DEFAULT 0,
+            window_hours INTEGER NOT NULL DEFAULT 24,
+            threshold INTEGER NOT NULL DEFAULT 3,
+            base_mute_hours INTEGER NOT NULL DEFAULT 24,
+            step_mute_hours INTEGER NOT NULL DEFAULT 24,
+            repeat_window_days INTEGER NOT NULL DEFAULT 30,
+            warning_subject TEXT NOT NULL DEFAULT '',
+            warning_body TEXT NOT NULL DEFAULT '',
+            updated_at INTEGER NOT NULL DEFAULT 0,
+            updated_by TEXT NOT NULL DEFAULT ''
+        )''')
+        existing_columns = {row[1] for row in writer.execute('PRAGMA table_info(walrus_rule)')}
+        if 'reminder_subject' not in existing_columns:
+            writer.execute("ALTER TABLE walrus_rule ADD COLUMN reminder_subject TEXT NOT NULL DEFAULT ''")
+        if 'reminder_body' not in existing_columns:
+            writer.execute("ALTER TABLE walrus_rule ADD COLUMN reminder_body TEXT NOT NULL DEFAULT ''")
+        if 'split_enabled' not in existing_columns:
+            writer.execute('ALTER TABLE walrus_rule ADD COLUMN split_enabled INTEGER NOT NULL DEFAULT 1')
+        if 'split_gap_seconds' not in existing_columns:
+            writer.execute('ALTER TABLE walrus_rule ADD COLUMN split_gap_seconds INTEGER NOT NULL DEFAULT 30')
+        writer.execute(
+            'INSERT OR IGNORE INTO walrus_rule(id,enabled,window_hours,threshold,base_mute_hours,step_mute_hours,repeat_window_days,warning_subject,warning_body,reminder_subject,reminder_body,split_enabled,split_gap_seconds,updated_at,updated_by) '
+            'VALUES (1,0,24,3,24,24,30,?,?,?,?,1,30,0,?)',
+            (WALRUS_DEFAULT_SUBJECT, WALRUS_DEFAULT_BODY, WALRUS_DEFAULT_REMINDER_SUBJECT, WALRUS_DEFAULT_REMINDER_BODY, 'system'))
+        writer.execute('''CREATE TABLE IF NOT EXISTS walrus_triggers (
+            trigger_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id TEXT NOT NULL,
+            triggered_at INTEGER NOT NULL,
+            window_start INTEGER NOT NULL,
+            window_end INTEGER NOT NULL,
+            abuse_count INTEGER NOT NULL,
+            offense_level INTEGER NOT NULL,
+            mute_hours INTEGER NOT NULL,
+            mute_until INTEGER NOT NULL,
+            warning_sent INTEGER NOT NULL DEFAULT 0,
+            warning_error TEXT NOT NULL DEFAULT '',
+            mute_error TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'muted',
+            unmuted_at INTEGER,
+            unmuted_by TEXT,
+            note TEXT NOT NULL DEFAULT ''
+        )''')
+        writer.execute('CREATE INDEX IF NOT EXISTS idx_walrus_triggers_user_time ON walrus_triggers(user_id, triggered_at DESC)')
+        writer.execute('CREATE INDEX IF NOT EXISTS idx_walrus_triggers_status_time ON walrus_triggers(status, triggered_at DESC)')
+        writer.execute('''CREATE TABLE IF NOT EXISTS walrus_notices (
+            notice_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id TEXT NOT NULL,
+            message_id TEXT NOT NULL UNIQUE,
+            sent_at INTEGER NOT NULL DEFAULT 0,
+            kind TEXT NOT NULL DEFAULT 'reminder',
+            warning_sent INTEGER NOT NULL DEFAULT 0,
+            warning_error TEXT NOT NULL DEFAULT '',
+            created_at INTEGER NOT NULL
+        )''')
+        writer.execute('CREATE INDEX IF NOT EXISTS idx_walrus_notices_user_time ON walrus_notices(user_id, created_at DESC)')
+        writer.execute('CREATE TABLE IF NOT EXISTS walrus_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
+        writer.execute('''CREATE TABLE IF NOT EXISTS walrus_split_hits (
+            split_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id TEXT NOT NULL,
+            first_message_id TEXT NOT NULL,
+            last_message_id TEXT NOT NULL,
+            matched_term TEXT NOT NULL DEFAULT '',
+            term_id INTEGER NOT NULL DEFAULT 0,
+            message_ids TEXT NOT NULL DEFAULT '',
+            occurred_at INTEGER NOT NULL,
+            sent_at INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL,
+            UNIQUE(user_id,last_message_id)
+        )''')
+        writer.execute('CREATE INDEX IF NOT EXISTS idx_walrus_split_user_time ON walrus_split_hits(user_id, occurred_at DESC)')
+        writer.execute('CREATE INDEX IF NOT EXISTS idx_walrus_split_time ON walrus_split_hits(occurred_at)')
+
+
 def ensure_season_vote_schema(database):
     path = Path(database).resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -982,6 +1073,40 @@ def infraction_expiry_text(row, now):
     if int(expires_at) <= now:
         return '已过期'
     return compact_duration(int(expires_at) - now)
+
+
+def request_id_from_key(key):
+    digest = hashlib.sha256(str(key).encode('utf-8')).hexdigest()
+    return f'{digest[:8]}-{digest[8:12]}-{digest[12:16]}-{digest[16:20]}-{digest[20:32]}'
+
+
+def detect_split_violation(messages, terms, hit_ids):
+    """检测跨多条连续消息拼接后命中的词库词条；仅用于海象预警，不写入消息审核。"""
+    norms = [normalize_moderation_text(item.get('message')) for item in messages]
+    ends = []
+    total_len = 0
+    for norm in norms:
+        total_len += len(norm)
+        ends.append(total_len)
+    total = ''.join(norms)
+    if not total:
+        return None
+    last_idx = len(messages) - 1
+    for term in terms:
+        tn = term.get('normalized') or ''
+        if len(tn) < 2 or len(tn) > len(total):
+            continue
+        pos = total.find(tn)
+        while pos != -1:
+            finish = pos + len(tn)
+            start_idx = next((i for i, end in enumerate(ends) if pos < end), None)
+            end_idx = next((i for i, end in enumerate(ends) if finish - 1 < end), None)
+            if start_idx is not None and end_idx == last_idx and start_idx < end_idx:
+                actual = messages[start_idx:]
+                if not any(item.get('message_id') in hit_ids for item in actual):
+                    return term, actual
+            pos = total.find(tn, pos + 1)
+    return None
 
 
 def insert_admin_audit(connection, user_id, actor, action, summary, details=None):
@@ -1280,6 +1405,8 @@ def create_app(config=None):
         CINEMA_MEDIA_ROOT=env_path('XYSKY_CINEMA_MEDIA_ROOT', '/var/www/skyline-home/assets/media'),
         CINEMA_MEDIA_BASE=env_path('XYSKY_CINEMA_MEDIA_BASE', 'https://media.example.com/assets/media'),
         CINEMA_OFFICIAL_BACKUP=env_path('XYSKY_CINEMA_OFFICIAL_BACKUP', '/opt/xysky-admin/state/cinema_official_video_defs.json'),
+        WALRUS_AUTO_START=env_path('XYSKY_WALRUS_SCAN', 'true').lower() not in ('0', 'false', 'no'),
+        WALRUS_SCAN_INTERVAL=env_int('XYSKY_WALRUS_SCAN_INTERVAL', 15),
         LOG_FILES={
             '账号服务': f'{log_dir}/xysky.log',
             'QWD 房间管理': f'{log_dir}/qwd/qwd.log',
@@ -1306,6 +1433,7 @@ def create_app(config=None):
     ensure_admin_insights_schema(app.config['ADMIN_STATE_DB'])
     ensure_admin_accounts_schema(app.config['ADMIN_STATE_DB'])
     ensure_ban_requests_schema(app.config['ADMIN_STATE_DB'])
+    ensure_walrus_schema(app.config['ADMIN_STATE_DB'])
     ensure_season_vote_schema(app.config['SEASON_VOTE_DB'])
     ensure_trend_schema(app.config['TREND_DATABASE'])
     try:
@@ -1325,6 +1453,362 @@ def create_app(config=None):
             return official_client.call(action, payload, timeout=timeout)
         except OfficialApiError as error:
             raise RuntimeError(str(error)) from error
+
+    walrus_lock = threading.Lock()
+
+    def walrus_rule():
+        with closing(sqlite3.connect(Path(app.config['ADMIN_STATE_DB']).resolve(), timeout=5)) as connection:
+            connection.row_factory = sqlite3.Row
+            row = connection.execute('SELECT * FROM walrus_rule WHERE id=1').fetchone()
+        if row is None:
+            return {'id': 1, 'enabled': 0, 'window_hours': 24, 'threshold': 3,
+                    'base_mute_hours': 24, 'step_mute_hours': 24, 'repeat_window_days': 30,
+                    'warning_subject': WALRUS_DEFAULT_SUBJECT, 'warning_body': WALRUS_DEFAULT_BODY,
+                    'reminder_subject': WALRUS_DEFAULT_REMINDER_SUBJECT, 'reminder_body': WALRUS_DEFAULT_REMINDER_BODY,
+                    'split_enabled': True, 'split_gap_seconds': 30,
+                    'updated_at': 0, 'updated_by': ''}
+        rule = dict(row)
+        rule['enabled'] = bool(rule.get('enabled'))
+        rule['window_hours'] = max(1, min(720, int(rule.get('window_hours') or 24)))
+        rule['threshold'] = max(1, min(100, int(rule.get('threshold') or 3)))
+        rule['base_mute_hours'] = max(1, min(8760, int(rule.get('base_mute_hours') or 24)))
+        rule['step_mute_hours'] = max(0, min(8760, int(rule.get('step_mute_hours') or 0)))
+        rule['repeat_window_days'] = max(1, min(365, int(rule.get('repeat_window_days') or 30)))
+        rule['warning_subject'] = rule.get('warning_subject') or WALRUS_DEFAULT_SUBJECT
+        rule['warning_body'] = rule.get('warning_body') or WALRUS_DEFAULT_BODY
+        rule['reminder_subject'] = rule.get('reminder_subject') or WALRUS_DEFAULT_REMINDER_SUBJECT
+        rule['reminder_body'] = rule.get('reminder_body') or WALRUS_DEFAULT_REMINDER_BODY
+        rule['split_enabled'] = True if rule.get('split_enabled') is None else bool(rule.get('split_enabled'))
+        rule['split_gap_seconds'] = max(3, min(300, int(rule.get('split_gap_seconds') or 30)))
+        return rule
+
+    def walrus_format_warning(rule, count, window_hours, hours, until, level):
+        until_text = datetime.fromtimestamp(int(until), BEIJING_TZ).strftime('%Y-%m-%d %H:%M')
+        replacements = {'{count}': str(count), '{window}': str(window_hours), '{hours}': str(hours),
+                        '{until}': until_text, '{level}': str(level)}
+        subject = str(rule.get('warning_subject') or WALRUS_DEFAULT_SUBJECT)[:120]
+        body = str(rule.get('warning_body') or WALRUS_DEFAULT_BODY)
+        for key, value in replacements.items():
+            subject = subject.replace(key, value)
+            body = body.replace(key, value)
+        return subject, body[:1200]
+
+    def walrus_format_reminder(rule, count, window_hours, threshold):
+        replacements = {'{count}': str(count), '{window}': str(window_hours), '{threshold}': str(threshold)}
+        subject = str(rule.get('reminder_subject') or WALRUS_DEFAULT_REMINDER_SUBJECT)[:120]
+        body = str(rule.get('reminder_body') or WALRUS_DEFAULT_REMINDER_BODY)
+        for key, value in replacements.items():
+            subject = subject.replace(key, value)
+            body = body.replace(key, value)
+        return subject, body[:1200]
+
+    def walrus_window_count(archive, state_db, uid, window_start, now):
+        abuse = int(archive.execute(
+            "SELECT COUNT(DISTINCT message_id) FROM moderation_hits WHERE category='abuse' AND sender_id=? AND sent_at>=? AND sent_at<=?",
+            (uid, window_start, now)).fetchone()[0])
+        split = int(state_db.execute(
+            'SELECT COUNT(*) FROM walrus_split_hits WHERE user_id=? AND occurred_at>=? AND occurred_at<=?',
+            (uid, window_start, now)).fetchone()[0])
+        return abuse + split
+
+    def walrus_after_trigger_count(archive, state_db, uid, last_at, now):
+        abuse = int(archive.execute(
+            "SELECT COUNT(DISTINCT message_id) FROM moderation_hits WHERE category='abuse' AND sender_id=? AND sent_at>? AND sent_at<=?",
+            (uid, last_at, now)).fetchone()[0])
+        split = int(state_db.execute(
+            'SELECT COUNT(*) FROM walrus_split_hits WHERE user_id=? AND occurred_at>? AND occurred_at<=?',
+            (uid, last_at, now)).fetchone()[0])
+        return abuse + split
+
+    def walrus_send_reminder(uid, notice_key, sent_at, rule, count, window_hours, threshold, now, state_db):
+        if state_db.execute('SELECT 1 FROM walrus_notices WHERE message_id=?', (notice_key,)).fetchone():
+            return 0
+        subject, body = walrus_format_reminder(rule, count, window_hours, threshold)
+        warning_sent = 0
+        warning_error = ''
+        try:
+            official_call('message-send', {
+                'toUserId': uid,
+                'requestId': request_id_from_key(f'walrus-notice:{notice_key}'),
+                'subject': subject, 'body': body,
+                'expiresAt': now + 30 * 86400,
+            }, timeout=10)
+            warning_sent = 1
+        except RuntimeError as error:
+            warning_error = str(error)[:300]
+            app.logger.warning('海象预警提醒邮件发送失败 user=%s notice=%s error=%s', uid, notice_key, error)
+        state_db.execute(
+            'INSERT OR IGNORE INTO walrus_notices(user_id,message_id,sent_at,kind,warning_sent,warning_error,created_at) '
+            'VALUES (?,?,?,?,?,?,?)',
+            (uid, notice_key, sent_at, 'split_reminder' if notice_key.startswith('split:') else 'reminder',
+             warning_sent, warning_error, now))
+        state_db.commit()
+        return 1 if warning_sent else 0
+
+    def _walrus_evaluate(now=None):
+        now = int(now or time.time())
+        rule = walrus_rule()
+        window_hours = rule['window_hours']
+        threshold = rule['threshold']
+        split_enabled = rule['split_enabled']
+        split_gap = rule['split_gap_seconds']
+        window_start = now - window_hours * 3600
+        archive_path = Path(app.config['CHAT_ARCHIVE_DB']).resolve()
+        if not archive_path.is_file():
+            return {'enabled': bool(rule['enabled']), 'triggered': [], 'notices': 0}
+        archive_uri = 'file:' + quote(str(archive_path), safe='/') + '?mode=ro'
+        database_uri = 'file:' + quote(str(Path(app.config['DATABASE']).resolve()), safe='/') + '?mode=ro'
+        state_path = Path(app.config['ADMIN_STATE_DB']).resolve()
+        triggered = []
+        notices_sent = 0
+        try:
+            with closing(sqlite3.connect(archive_uri, uri=True, timeout=5)) as archive:
+                archive.row_factory = sqlite3.Row
+                with closing(sqlite3.connect(state_path, timeout=8)) as state_db:
+                    state_db.row_factory = sqlite3.Row
+                    max_hit = int(archive.execute("SELECT COALESCE(MAX(hit_id),0) FROM moderation_hits WHERE category='abuse'").fetchone()[0])
+                    max_stored = int(archive.execute("SELECT COALESCE(MAX(stored_at),0) FROM chat_archive").fetchone()[0])
+                    meta_hit = state_db.execute("SELECT value FROM walrus_meta WHERE key='last_abuse_hit_id'").fetchone()
+                    if meta_hit is None:
+                        state_db.execute("INSERT OR REPLACE INTO walrus_meta(key,value) VALUES('last_abuse_hit_id',?)", (str(max_hit),))
+                        state_db.commit()
+                        last_hit = max_hit
+                    else:
+                        last_hit = int(meta_hit['value'] or 0)
+                    meta_split = state_db.execute("SELECT value FROM walrus_meta WHERE key='last_split_stored_at'").fetchone()
+                    if meta_split is None:
+                        state_db.execute("INSERT OR REPLACE INTO walrus_meta(key,value) VALUES('last_split_stored_at',?)", (str(max_stored),))
+                        state_db.commit()
+                        last_split = max_stored
+                    else:
+                        last_split = int(meta_split['value'] or 0)
+                    if not rule['enabled']:
+                        if last_hit < max_hit:
+                            state_db.execute("UPDATE walrus_meta SET value=? WHERE key='last_abuse_hit_id'", (str(max_hit),))
+                        if last_split < max_stored:
+                            state_db.execute("UPDATE walrus_meta SET value=? WHERE key='last_split_stored_at'", (str(max_stored),))
+                        state_db.commit()
+                        return {'enabled': False, 'triggered': [], 'notices': 0}
+
+                    def known_users(uids):
+                        out = {}
+                        if not uids:
+                            return out
+                        with closing(sqlite3.connect(database_uri, uri=True, timeout=5)) as users_db:
+                            for uid in uids:
+                                row = users_db.execute('SELECT user_group FROM users WHERE user_id=?', (uid,)).fetchone()
+                                if row is not None:
+                                    out[uid] = str(row[0] or '')
+                        return out
+
+                    # 1) 单条消息命中辱骂词库：每次新消息都提醒一次
+                    new_hits = archive.execute(
+                        "SELECT sender_id,message_id,MIN(hit_id) AS first_hit,MAX(hit_id) AS last_hit,MAX(sent_at) AS sent_at "
+                        "FROM moderation_hits WHERE category='abuse' AND hit_id>? "
+                        "GROUP BY message_id,sender_id ORDER BY first_hit LIMIT 30", (last_hit,)).fetchall()
+                    if new_hits:
+                        known = known_users({str(r['sender_id'] or '') for r in new_hits})
+                        max_processed = last_hit
+                        for hit in new_hits:
+                            uid = str(hit['sender_id'] or '').strip()
+                            message_id = str(hit['message_id'] or '').strip()
+                            max_processed = max(max_processed, int(hit['last_hit'] or 0))
+                            if not uid or not message_id or uid not in known or known[uid].lower() in ('admin', 'system', 'bot', 'service'):
+                                continue
+                            count = walrus_window_count(archive, state_db, uid, window_start, now)
+                            notices_sent += walrus_send_reminder(
+                                uid, message_id, int(hit['sent_at'] or now), rule, count, window_hours, threshold, now, state_db)
+                        if max_processed > last_hit:
+                            state_db.execute("UPDATE walrus_meta SET value=? WHERE key='last_abuse_hit_id'", (str(max_processed),))
+                            state_db.commit()
+
+                    # 2) 断句检测：把同一玩家短时间内连续发送的消息拼接后匹配词库，仅用于海象
+                    if split_enabled:
+                        new_msgs = archive.execute(
+                            "SELECT message_id,sender_id,message,sent_at,stored_at,channel,level_id FROM chat_archive "
+                            "WHERE stored_at>? ORDER BY stored_at, sent_at, message_id LIMIT 300", (last_split,)).fetchall()
+                        if new_msgs:
+                            max_processed_split = max(last_split, max(int(m['stored_at'] or 0) for m in new_msgs))
+                            known = known_users({str(m['sender_id'] or '') for m in new_msgs})
+                            by_sender = {}
+                            for m in new_msgs:
+                                uid = str(m['sender_id'] or '').strip()
+                                if uid and uid in known and known[uid].lower() not in ('admin', 'system', 'bot', 'service'):
+                                    by_sender.setdefault(uid, []).append(m)
+                            if by_sender:
+                                split_terms = [dict(r) for r in archive.execute(
+                                    "SELECT term_id,term,normalized,category FROM moderation_terms WHERE enabled=1").fetchall()]
+                                split_terms = [t for t in split_terms if t.get('normalized') and len(t['normalized']) >= 2]
+                                split_terms.sort(key=lambda t: -len(t['normalized']))
+                                if split_terms:
+                                    for uid, msgs in by_sender.items():
+                                        new_ids = {m['message_id'] for m in msgs}
+                                        lo = min(int(m['sent_at'] or 0) for m in msgs) - split_gap * 10
+                                        hi = max(int(m['sent_at'] or 0) for m in msgs)
+                                        ctx = [dict(r) for r in archive.execute(
+                                            "SELECT message_id,sender_id,message,sent_at,channel,level_id FROM chat_archive "
+                                            "WHERE sender_id=? AND sent_at>=? AND sent_at<=? ORDER BY sent_at, message_id",
+                                            (uid, lo, hi + 5)).fetchall()]
+                                        if len(ctx) < 2:
+                                            continue
+                                        hit_ids = {r['message_id'] for r in archive.execute(
+                                            "SELECT DISTINCT message_id FROM moderation_hits WHERE sender_id=? AND sent_at>=? AND sent_at<=?",
+                                            (uid, lo, hi + 5)).fetchall()}
+                                        for j in range(1, len(ctx)):
+                                            end_msg = ctx[j]
+                                            if end_msg['message_id'] not in new_ids:
+                                                continue
+                                            if state_db.execute('SELECT 1 FROM walrus_split_hits WHERE user_id=? AND last_message_id=?',
+                                                                (uid, end_msg['message_id'])).fetchone():
+                                                continue
+                                            matched = None
+                                            for k in range(2, min(6, j + 1) + 1):
+                                                span = ctx[j - k + 1:j + 1]
+                                                valid = True
+                                                for left, right in zip(span, span[1:]):
+                                                    if (str(right['channel']) != str(left['channel'])
+                                                            or str(right['level_id'] or '') != str(left['level_id'] or '')
+                                                            or int(right['sent_at'] or 0) - int(left['sent_at'] or 0) > split_gap):
+                                                        valid = False
+                                                        break
+                                                if not valid:
+                                                    break
+                                                found = detect_split_violation(span, split_terms, hit_ids)
+                                                if found:
+                                                    matched = found
+                                                    break
+                                            if not matched:
+                                                continue
+                                            term, actual = matched
+                                            first_id = actual[0]['message_id']
+                                            last_id = actual[-1]['message_id']
+                                            last_at = int(actual[-1]['sent_at'] or 0)
+                                            message_ids = ','.join(str(m['message_id']) for m in actual)
+                                            cursor = state_db.execute(
+                                                'INSERT OR IGNORE INTO walrus_split_hits(user_id,first_message_id,last_message_id,matched_term,term_id,message_ids,occurred_at,sent_at,created_at) '
+                                                'VALUES (?,?,?,?,?,?,?,?,?)',
+                                                (uid, first_id, last_id, term.get('term') or term.get('normalized'),
+                                                 int(term.get('term_id') or 0), message_ids, last_at, last_at, now))
+                                            if cursor.rowcount:
+                                                state_db.commit()
+                                                notice_key = f'split:{uid}:{last_id}'
+                                                count = walrus_window_count(archive, state_db, uid, window_start, now)
+                                                notices_sent += walrus_send_reminder(
+                                                    uid, notice_key, last_at, rule, count, window_hours, threshold, now, state_db)
+                            if max_processed_split > last_split:
+                                state_db.execute("UPDATE walrus_meta SET value=? WHERE key='last_split_stored_at'", (str(max_processed_split),))
+                                state_db.commit()
+                    else:
+                        if last_split < max_stored:
+                            state_db.execute("UPDATE walrus_meta SET value=? WHERE key='last_split_stored_at'", (str(max_stored),))
+                            state_db.commit()
+
+                    # 3) 汇总辱骂命中 + 断句命中，决定是否触发递增禁言
+                    abuse_rows = archive.execute(
+                        "SELECT sender_id, COUNT(DISTINCT message_id) AS cnt, MAX(sent_at) AS last_at "
+                        "FROM moderation_hits WHERE category='abuse' AND sent_at>=? AND sent_at<=? GROUP BY sender_id",
+                        (window_start, now)).fetchall()
+                    split_rows = state_db.execute(
+                        'SELECT user_id, COUNT(*) AS cnt, MAX(occurred_at) AS last_at FROM walrus_split_hits '
+                        'WHERE occurred_at>=? AND occurred_at<=? GROUP BY user_id', (window_start, now)).fetchall()
+                    counts = {}
+                    for row in abuse_rows:
+                        uid = str(row['sender_id'] or '')
+                        counts.setdefault(uid, {'abuse': 0, 'split': 0})['abuse'] = int(row['cnt'] or 0)
+                    for row in split_rows:
+                        uid = str(row['user_id'] or '')
+                        counts.setdefault(uid, {'abuse': 0, 'split': 0})['split'] = int(row['cnt'] or 0)
+                    known = known_users(set(counts))
+                    candidates = []
+                    for uid, parts in counts.items():
+                        if not uid or uid not in known or known[uid].lower() in ('admin', 'system', 'bot', 'service'):
+                            continue
+                        last_trigger = state_db.execute(
+                            'SELECT triggered_at FROM walrus_triggers WHERE user_id=? ORDER BY triggered_at DESC, trigger_id DESC LIMIT 1',
+                            (uid,)).fetchone()
+                        last_at = int(last_trigger['triggered_at']) if last_trigger else 0
+                        if last_at >= window_start:
+                            count = 0 if last_at >= now else walrus_after_trigger_count(archive, state_db, uid, last_at, now)
+                        else:
+                            count = parts['abuse'] + parts['split']
+                        if count >= threshold:
+                            candidates.append((count, uid))
+                    candidates.sort(key=lambda item: -item[0])
+                    if not candidates:
+                        return {'enabled': True, 'triggered': triggered, 'notices': notices_sent}
+                    try:
+                        mutes_data = official_call('mute-list')
+                    except RuntimeError:
+                        mutes_data = {'mutes': []}
+                    current_mutes = {str(item.get('userId') or ''): item for item in (mutes_data.get('mutes') or []) if isinstance(item, dict)}
+                    for count, uid in candidates[:20]:
+                        if len(triggered) >= 10:
+                            break
+                        repeat_start = now - rule['repeat_window_days'] * 86400
+                        prior = state_db.execute(
+                            'SELECT COUNT(*) FROM walrus_triggers WHERE user_id=? AND triggered_at>=? AND triggered_at<?',
+                            (uid, repeat_start, now)).fetchone()[0]
+                        level = int(prior) + 1
+                        hours = min(rule['base_mute_hours'] + rule['step_mute_hours'] * (level - 1), 8760)
+                        until = now + hours * 3600
+                        existing_until = int(current_mutes.get(uid, {}).get('until') or 0)
+                        if existing_until > until:
+                            until = existing_until
+                        until = min(until, now + 10 * 365 * 86400 - 3600)
+                        reason = f'海象预警：{window_hours}小时内辱骂{count}次（第{level}次递增处罚）'[:200]
+                        try:
+                            official_call('mute-set', {'userId': uid, 'until': until, 'reason': reason, 'actor': '海象预警'}, timeout=10)
+                        except RuntimeError as error:
+                            app.logger.warning('海象预警禁言失败 user=%s error=%s', uid, error)
+                            continue
+                        current_mutes[uid] = {'userId': uid, 'until': until, 'reason': reason, 'by': '海象预警'}
+                        cursor = state_db.execute(
+                            'INSERT INTO walrus_triggers(user_id,triggered_at,window_start,window_end,abuse_count,offense_level,mute_hours,mute_until,status) '
+                            'VALUES (?,?,?,?,?,?,?,?,?)',
+                            (uid, now, window_start, now, count, level, hours, until, 'muted'))
+                        trigger_id = cursor.lastrowid
+                        state_db.commit()
+                        subject, body = walrus_format_warning(rule, count, window_hours, hours, until, level)
+                        warning_sent = 0
+                        warning_error = ''
+                        try:
+                            official_call('message-send', {
+                                'toUserId': uid, 'requestId': request_id_from_key(f'walrus:{trigger_id}'),
+                                'subject': subject, 'body': body,
+                                'expiresAt': now + 30 * 86400,
+                            }, timeout=10)
+                            warning_sent = 1
+                        except RuntimeError as error:
+                            warning_error = str(error)[:300]
+                            app.logger.warning('海象预警警告发送失败 user=%s error=%s', uid, error)
+                        state_db.execute('UPDATE walrus_triggers SET warning_sent=?, warning_error=? WHERE trigger_id=?',
+                                         (warning_sent, warning_error, trigger_id))
+                        state_db.commit()
+                        triggered.append({'userId': uid, 'count': count, 'level': level, 'hours': hours, 'until': until,
+                                          'triggerId': trigger_id, 'warningSent': bool(warning_sent)})
+        except sqlite3.Error as error:
+            app.logger.warning('海象预警读取数据失败：%s', error)
+            return {'enabled': True, 'triggered': triggered, 'notices': notices_sent}
+        return {'enabled': True, 'triggered': triggered, 'notices': notices_sent}
+
+    def walrus_evaluate(now=None):
+        with walrus_lock:
+            return _walrus_evaluate(now)
+
+    def walrus_scan_loop():
+        interval = max(5, int(app.config.get('WALRUS_SCAN_INTERVAL', 15)))
+        while True:
+            try:
+                with app.app_context():
+                    result = walrus_evaluate()
+                    if result.get('triggered') or result.get('notices'):
+                        app.logger.info('海象预警：提醒 %d 条，触发处罚 %d 条', result.get('notices', 0), len(result.get('triggered') or []))
+            except Exception:
+                try:
+                    app.logger.exception('海象预警后台扫描异常')
+                except Exception:
+                    pass
+            time.sleep(interval)
 
     def db():
         if 'db' not in g:
@@ -1469,6 +1953,23 @@ def create_app(config=None):
 
     def can(module):
         return module in current_permissions()
+
+    PRIVACY_USER = '违规用户'
+    PRIVACY_UUID_RE = re.compile(r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}')
+
+    def privacy_masking():
+        # 默认只对主管理员展示真实身份；所有子账号（含后续新增）统一脱敏
+        return current_role() != 'admin'
+
+    def privacy_text(value):
+        if not privacy_masking() or not isinstance(value, str):
+            return value
+        return PRIVACY_UUID_RE.sub(PRIVACY_USER, value)
+
+    def privacy_hidden_id(value):
+        if not privacy_masking() or not isinstance(value, str):
+            return value
+        return PRIVACY_UUID_RE.sub('已隐藏', value)
 
     def required_permission(path):
         for prefix, module in PERMISSION_PREFIXES:
@@ -1700,7 +2201,7 @@ def create_app(config=None):
         allowed = current_permissions() if session.get('authenticated') else set()
         endpoints = {endpoint for endpoint, module in NAV_ENDPOINT_MODULES.items() if module in allowed}
         if session.get('authenticated') and current_role() == 'admin':
-            endpoints.add('online_notice')
+            endpoints.update(('online_notice', 'walrus_alert'))
         return {'allowed_modules': allowed, 'allowed_endpoints': endpoints,
                 'is_super_admin': current_role() == 'admin'}
 
@@ -3534,6 +4035,8 @@ def create_app(config=None):
     def official_operation(action):
         if action not in OFFICIAL_FORMS:
             abort(404)
+        if action == 'chat-messages' and not can('chat_archive'):
+            abort(403)
         label = OFFICIAL_FORMS[action]['label']
         target = request.form.get('next', '')
         if not target.startswith('/admin'):
@@ -3974,6 +4477,11 @@ def create_app(config=None):
                     rows = [dict(row) for row in connection.execute(
                         'SELECT * FROM ban_requests WHERE requester=? ORDER BY created_at DESC LIMIT 100',
                         (current_admin(),)).fetchall()]
+        if privacy_masking():
+            for row in rows:
+                row['target_user'] = PRIVACY_USER
+                row['reason'] = privacy_text(row.get('reason'))
+                row['decision_note'] = privacy_text(row.get('decision_note'))
         pending = sum(1 for row in rows if row['status'] == 'pending')
         return render_template('ban_requests.html', requests=rows, pending=pending,
                                is_admin=current_role() == 'admin')
@@ -5420,6 +5928,8 @@ def create_app(config=None):
         if category and category not in MODERATION_CATEGORY_LABELS:
             abort(400)
         player = request.args.get('player', '').strip()[:128]
+        if privacy_masking():
+            player = ''
         keyword = request.args.get('q', '').strip()[:120]
         sort = request.args.get('sort', 'severity')
         if sort not in ('severity', 'latest'):
@@ -5496,6 +6006,12 @@ def create_app(config=None):
                 f'SELECT user_id,username FROM users WHERE user_id IN ({placeholders})', player_ids).fetchall()}
         for case in cases:
             case['player_name'] = names.get(case['player_id']) or case['player_id']
+        if privacy_masking():
+            for case in cases:
+                case['player_name'] = PRIVACY_USER
+                case['player_id'] = PRIVACY_USER
+                case['latest_message'] = privacy_text(case.get('latest_message'))
+                case['latest_term'] = privacy_text(case.get('latest_term'))
         return render_template('chat_moderation.html', cases=cases, counts=counts, terms_total=terms_total,
                                selected_state=state, selected_severity=severity, selected_category=category,
                                player=player, keyword=keyword, sort=sort, page=page, pages=pages,
@@ -5549,6 +6065,16 @@ def create_app(config=None):
         can_manage = (case['effective_status'] == 'claimed' and case['claimed_by'] == current_admin()
                       and (case['claim_expires_at'] or 0) >= now)
         claimed_by_other = case['effective_status'] == 'claimed' and not can_manage
+        if privacy_masking():
+            player_name = PRIVACY_USER
+            case['player_id'] = PRIVACY_USER
+            case['note'] = privacy_text(case.get('note'))
+            for message in messages:
+                message['sender_id'] = PRIVACY_USER
+                if message.get('recipient_id'):
+                    message['recipient_id'] = PRIVACY_USER
+                message['message_id'] = privacy_hidden_id(message.get('message_id'))
+                message['message'] = privacy_text(message.get('message'))
         return render_template('chat_moderation_detail.html', case=case, player_name=player_name, messages=messages,
                                foreign_hits=foreign_hits,
                                total_hits=total_hits, total_messages=total_messages, truncated=truncated,
@@ -5693,6 +6219,8 @@ def create_app(config=None):
         if category and category not in BEHAVIOR_CATEGORY_LABELS:
             abort(400)
         player = request.args.get('player', '').strip()[:128]
+        if privacy_masking():
+            player = ''
         try:
             page = max(1, int(request.args.get('page', '1')))
         except ValueError:
@@ -5759,6 +6287,11 @@ def create_app(config=None):
             case['category_labels'] = [BEHAVIOR_CATEGORY_LABELS.get(item, item)
                                        for item in (case.get('categories') or '').split(',') if item]
             case['summary'] = summaries.get(case['player_id'], {})
+        if privacy_masking():
+            for case in cases:
+                case['player_name'] = PRIVACY_USER
+                case['player_id'] = PRIVACY_USER
+                case['latest_detail'] = privacy_text(case.get('latest_detail'))
         return render_template('behavior_review.html', cases=cases, counts=counts,
                                selected_state=state, selected_level=level, selected_category=category,
                                player=player, page=page, pages=pages, filtered_total=filtered_total,
@@ -5803,6 +6336,14 @@ def create_app(config=None):
         can_manage = (case['effective_status'] == 'claimed' and case['claimed_by'] == current_admin()
                       and (case['claim_expires_at'] or 0) >= now)
         claimed_by_other = case['effective_status'] == 'claimed' and not can_manage
+        if privacy_masking():
+            player_name = PRIVACY_USER
+            case['player_id'] = PRIVACY_USER
+            case['note'] = privacy_text(case.get('note'))
+            for event in events:
+                event['detail'] = privacy_text(event.get('detail'))
+            for report in recent_reports:
+                report['message'] = privacy_text(report.get('message'))
         return render_template('behavior_detail.html', case=case, player_name=player_name, events=events,
                                categories=[dict(row) for row in category_rows], recent_reports=recent_reports,
                                summary=summary, can_manage=can_manage, claimed_by_other=claimed_by_other,
@@ -5940,6 +6481,9 @@ def create_app(config=None):
         offender = request.args.get('offender', '').strip()[:128]
         reporter = request.args.get('reporter', '').strip()[:128]
         feed = request.args.get('feed', '').strip()[:160]
+        if privacy_masking():
+            offender = ''
+            reporter = ''
         query = request.args.get('search', '').strip()[:120]
         sort = request.args.get('sort', 'newest')
         if state not in ('', 'open', 'resolved', 'dismissed') or sort not in ('newest', 'oldest'):
@@ -5989,8 +6533,9 @@ def create_app(config=None):
         page = min(page, pages)
         page_rows = rows[(page - 1) * PAGE_SIZE: page * PAGE_SIZE]
         now = int(time.time())
+        show_chat_context = can('chat_archive')
         report_messages = {}
-        archive = chat_archive_db()
+        archive = chat_archive_db() if show_chat_context else None
         for report in page_rows:
             cutoff = max(now - 30 * 86400, report['created_at'] - 7 * 86400)
             recent = []
@@ -6008,6 +6553,23 @@ def create_app(config=None):
                         app.logger.warn('report chat archive read failed: %s', error)
             report_messages[report['id']] = recent
         report_behaviors = behavior_summaries([report['offender_id'] for report in page_rows])
+        if privacy_masking():
+            for report in page_rows:
+                report['behavior'] = report_behaviors.get(report['offender_id'], {})
+                report['offender_name'] = PRIVACY_USER
+                report['offender_id'] = PRIVACY_USER
+                report['reporter_name'] = PRIVACY_USER
+                report['reporter_user_id'] = PRIVACY_USER
+                report['message'] = privacy_text(report.get('message'))
+                report['chat_msg'] = privacy_text(report.get('chat_msg'))
+                report['social_feed_id'] = privacy_hidden_id(report.get('social_feed_id'))
+            for key, recent in report_messages.items():
+                report_messages[key] = [
+                    dict(chat, message_id=privacy_hidden_id(chat['message_id']),
+                         recipient_id=PRIVACY_USER,
+                         message=privacy_text(chat['message']))
+                    for chat in recent
+                ]
         return render_template('reports.html', reports=page_rows, report_messages=report_messages,
                                report_behaviors=report_behaviors,
                                behavior_category_labels=BEHAVIOR_CATEGORY_LABELS,
@@ -6017,7 +6579,7 @@ def create_app(config=None):
                                reporter=reporter, feed=feed, search=query, sort=sort,
                                page=page, pages=pages, total=total, counts=counts,
                                total_reports=sum(counts.values()), open_reports=open_reports,
-                               page_size=PAGE_SIZE)
+                               show_chat_context=show_chat_context, page_size=PAGE_SIZE)
 
     REPORT_MAIL_TEMPLATES = {
         'resolved': ('举报处理结果', '您好，您的举报已由管理员核实处理，后续我们将持续关注对方的游戏行为，如有违规将严格处理。'),
@@ -6030,7 +6592,7 @@ def create_app(config=None):
         if not reporter_user_id:
             return '举报人账号为空，未发送邮件通知。'
         subject, body = REPORT_MAIL_TEMPLATES[kind]
-        message_id = f'report-{report_id}-{kind}'
+        message_id = request_id_from_key(f'report:{report_id}:{kind}')
         try:
             result = official_call('message-send', {
                 'requestId': message_id,
@@ -6739,6 +7301,181 @@ def create_app(config=None):
         flash(f'已开始处理：{slug}（转码完成后自动加入片库并挂到所选频道）。', 'success')
         return redirect(url_for('cinema_page'))
 
+    @app.route('/admin/walrus', methods=['GET', 'POST'])
+    @login_required
+    def walrus_alert():
+        if current_role() != 'admin':
+            abort(403)
+        now = int(time.time())
+        if request.method == 'POST':
+            action = request.form.get('action', '')
+            try:
+                if action == 'save':
+                    def int_field(name, label, low, high):
+                        raw = request.form.get(name, '').strip()
+                        try:
+                            value = int(raw)
+                        except (TypeError, ValueError):
+                            raise RuntimeError(f'{label}需填写整数')
+                        if not low <= value <= high:
+                            raise RuntimeError(f'{label}需在 {low} 到 {high} 之间')
+                        return value
+                    enabled = 1 if request.form.get('enabled') == '1' else 0
+                    window_hours = int_field('window_hours', '统计窗口（小时）', 1, 720)
+                    threshold = int_field('threshold', '触发次数', 1, 100)
+                    base_mute_hours = int_field('base_mute_hours', '首次禁言时长（小时）', 1, 8760)
+                    step_mute_hours = int_field('step_mute_hours', '每次递增时长（小时）', 0, 8760)
+                    repeat_window_days = int_field('repeat_window_days', '递增累计周期（天）', 1, 365)
+                    split_enabled = 1 if request.form.get('split_enabled') == '1' else 0
+                    split_gap_seconds = int_field('split_gap_seconds', '断句检测最大间隔（秒）', 3, 300)
+                    subject = request.form.get('warning_subject', '').strip()[:120] or WALRUS_DEFAULT_SUBJECT
+                    body = request.form.get('warning_body', '').strip()[:1200] or WALRUS_DEFAULT_BODY
+                    reminder_subject = request.form.get('reminder_subject', '').strip()[:120] or WALRUS_DEFAULT_REMINDER_SUBJECT
+                    reminder_body = request.form.get('reminder_body', '').strip()[:1200] or WALRUS_DEFAULT_REMINDER_BODY
+                    with closing(sqlite3.connect(Path(app.config['ADMIN_STATE_DB']).resolve(), timeout=5)) as writer, writer:
+                        writer.execute(
+                            'UPDATE walrus_rule SET enabled=?,window_hours=?,threshold=?,base_mute_hours=?,step_mute_hours=?,'
+                            'repeat_window_days=?,split_enabled=?,split_gap_seconds=?,warning_subject=?,warning_body=?,reminder_subject=?,reminder_body=?,updated_at=?,updated_by=? WHERE id=1',
+                            (enabled, window_hours, threshold, base_mute_hours, step_mute_hours, repeat_window_days,
+                             split_enabled, split_gap_seconds, subject, body, reminder_subject, reminder_body, now, current_admin()))
+                    insert_admin_audit(None, '', current_admin(), 'walrus', '更新海象预警规则',
+                                       {'enabled': bool(enabled), 'window_hours': window_hours, 'threshold': threshold,
+                                        'base_mute_hours': base_mute_hours, 'step_mute_hours': step_mute_hours,
+                                        'repeat_window_days': repeat_window_days, 'split_enabled': bool(split_enabled),
+                                        'split_gap_seconds': split_gap_seconds})
+                    flash('海象预警规则已保存' + ('，自动检测已启用。' if enabled else '，自动检测已停用。'), 'success')
+                elif action == 'check':
+                    result = walrus_evaluate()
+                    triggered = result.get('triggered') or []
+                    if not result.get('enabled'):
+                        flash('海象预警当前未启用，请先启用规则后检测。', 'info')
+                    else:
+                        flash(f'检测完成：新增 {len(triggered)} 条预警触发。', 'success' if triggered else 'info')
+                elif action == 'unmute':
+                    user_id = request.form.get('user_id', '').strip()[:128]
+                    trigger_id = request.form.get('trigger_id', '').strip()
+                    if not user_id:
+                        raise RuntimeError('缺少玩家 ID')
+                    official_call('mute-clear', {'userId': user_id})
+                    with closing(sqlite3.connect(Path(app.config['ADMIN_STATE_DB']).resolve(), timeout=5)) as writer, writer:
+                        if trigger_id.isdigit():
+                            writer.execute("UPDATE walrus_triggers SET status='unmuted',unmuted_at=?,unmuted_by=? WHERE trigger_id=? AND status='muted'",
+                                           (now, current_admin(), int(trigger_id)))
+                        writer.execute("UPDATE walrus_triggers SET status='unmuted',unmuted_at=?,unmuted_by=? WHERE user_id=? AND status='muted'",
+                                       (now, current_admin(), user_id))
+                    insert_admin_audit(None, user_id, current_admin(), 'walrus', '解除海象预警禁言',
+                                       {'trigger_id': trigger_id, 'user_id': user_id})
+                    flash('已解除该玩家的禁言。', 'success')
+                else:
+                    abort(400)
+            except RuntimeError as error:
+                flash(f'操作失败：{error}', 'error')
+            return redirect(url_for('walrus_alert'))
+
+        rule = walrus_rule()
+        window_hours = rule['window_hours']
+        threshold = rule['threshold']
+        window_start = now - window_hours * 3600
+        with closing(sqlite3.connect(Path(app.config['ADMIN_STATE_DB']).resolve(), timeout=5)) as state_db:
+            state_db.row_factory = sqlite3.Row
+            state_db.execute("UPDATE walrus_triggers SET status='expired' WHERE status='muted' AND mute_until>0 AND mute_until<=?", (now,))
+            state_db.commit()
+            trigger_rows = [dict(row) for row in state_db.execute(
+                'SELECT * FROM walrus_triggers ORDER BY trigger_id DESC LIMIT 100').fetchall()]
+        archive_path = Path(app.config['CHAT_ARCHIVE_DB']).resolve()
+        abuse_total = abuse_users = 0
+        top_abusers = []
+        with closing(sqlite3.connect(Path(app.config['ADMIN_STATE_DB']).resolve(), timeout=5)) as state_db:
+            state_db.row_factory = sqlite3.Row
+            split_rows = state_db.execute(
+                'SELECT user_id, COUNT(*) AS count, MAX(occurred_at) AS last_at FROM walrus_split_hits '
+                'WHERE occurred_at>=? AND occurred_at<=? GROUP BY user_id', (window_start, now)).fetchall()
+        split_counts = {str(r['user_id']): {'count': int(r['count'] or 0), 'last_at': int(r['last_at'] or 0)} for r in split_rows}
+        abuse_counts = {}
+        if archive_path.is_file():
+            try:
+                with closing(sqlite3.connect('file:' + quote(str(archive_path), safe='/') + '?mode=ro', uri=True, timeout=5)) as archive:
+                    archive.row_factory = sqlite3.Row
+                    abuse_counts = {str(r['sender_id']): {'count': int(r['cnt'] or 0), 'last_at': int(r['last_at'] or 0)}
+                                    for r in archive.execute(
+                                        "SELECT sender_id, COUNT(DISTINCT message_id) AS cnt, MAX(sent_at) AS last_at "
+                                        "FROM moderation_hits WHERE category='abuse' AND sent_at>=? AND sent_at<=? GROUP BY sender_id",
+                                        (window_start, now)).fetchall()}
+            except sqlite3.Error:
+                pass
+        merged = {}
+        for source in (abuse_counts, split_counts):
+            for uid, item in source.items():
+                if not uid:
+                    continue
+                entry = merged.setdefault(uid, {'count': 0, 'last_at': 0})
+                entry['count'] += item['count']
+                entry['last_at'] = max(entry['last_at'], item['last_at'])
+        abuse_total = sum(item['count'] for item in merged.values())
+        abuse_users = len(merged)
+        top_abusers = [{'sender_id': uid, 'count': item['count'], 'last_at': item['last_at']}
+                       for uid, item in sorted(merged.items(), key=lambda pair: (-pair[1]['count'], -pair[1]['last_at']))[:20]]
+        for item in top_abusers:
+            item['last_label'] = datetime.fromtimestamp(int(item['last_at']), BEIJING_TZ).strftime('%Y-%m-%d %H:%M') if item.get('last_at') else '—'
+        mutes = []
+        mute_error = None
+        mutes_data, mutes_err = official_safe('mute-list')
+        if mutes_err:
+            mute_error = mutes_err
+        else:
+            for item in (mutes_data or {}).get('mutes') or []:
+                if not isinstance(item, dict):
+                    continue
+                uid = str(item.get('userId') or '')
+                until = int(item.get('until') or 0)
+                if until and until <= now:
+                    continue
+                mutes.append({'userId': uid, 'until': until, 'reason': str(item.get('reason') or ''),
+                              'by': str(item.get('by') or 'admin'),
+                              'until_label': datetime.fromtimestamp(until, BEIJING_TZ).strftime('%Y-%m-%d %H:%M') if until else '永久'})
+            mutes.sort(key=lambda item: (item['until'] == 0, item['until']))
+        active_triggers = {}
+        for item in trigger_rows:
+            if item.get('status') == 'muted' and (not item.get('mute_until') or int(item['mute_until']) > now):
+                active_triggers.setdefault(str(item['user_id']), item)
+        for mute in mutes:
+            trigger = active_triggers.get(mute['userId'])
+            mute['source'] = f"海象预警 · 第{trigger['offense_level']}次" if trigger else '手动禁言'
+            mute['trigger_id'] = trigger['trigger_id'] if trigger else ''
+        user_ids = {m['userId'] for m in mutes} | {str(r['user_id']) for r in trigger_rows} | {str(r['sender_id']) for r in top_abusers}
+        names = {}
+        if user_ids:
+            try:
+                placeholders = ','.join('?' for _ in user_ids)
+                for row in db().execute(f'SELECT user_id,username FROM users WHERE user_id IN ({placeholders})', sorted(user_ids)).fetchall():
+                    names[row['user_id']] = row['username'] or ''
+            except sqlite3.Error:
+                pass
+        for mute in mutes:
+            mute['name'] = names.get(mute['userId']) or '未知玩家'
+        for trigger in trigger_rows:
+            trigger['name'] = names.get(str(trigger['user_id'])) or '未知玩家'
+            trigger['triggered_label'] = datetime.fromtimestamp(int(trigger['triggered_at']), BEIJING_TZ).strftime('%Y-%m-%d %H:%M')
+            trigger['until_label'] = datetime.fromtimestamp(int(trigger['mute_until']), BEIJING_TZ).strftime('%Y-%m-%d %H:%M') if trigger.get('mute_until') else '—'
+            trigger['status_label'] = {'muted': '禁言中', 'unmuted': '已解除', 'expired': '已到期'}.get(trigger.get('status'), trigger.get('status') or '—')
+        for row in top_abusers:
+            uid = str(row.get('sender_id') or '')
+            row['name'] = names.get(uid) or '未知玩家'
+            row['last_label'] = datetime.fromtimestamp(int(row['last_at']), BEIJING_TZ).strftime('%Y-%m-%d %H:%M') if row.get('last_at') else '—'
+            trigger = active_triggers.get(uid)
+            row['muted'] = uid in {m['userId'] for m in mutes} or bool(trigger)
+            row['state_label'] = f"海象预警 · 第{trigger['offense_level']}次" if trigger else ('已达阈值' if int(row['count'] or 0) >= threshold else '观察中')
+        today_start = int(datetime.now(BEIJING_TZ).replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
+        with closing(sqlite3.connect(Path(app.config['ADMIN_STATE_DB']).resolve(), timeout=5)) as state_db:
+            total_triggers = state_db.execute('SELECT COUNT(*) FROM walrus_triggers').fetchone()[0]
+            today_triggers = state_db.execute('SELECT COUNT(*) FROM walrus_triggers WHERE triggered_at>=?', (today_start,)).fetchone()[0]
+            warnings_sent = state_db.execute('SELECT COUNT(*) FROM walrus_triggers WHERE warning_sent=1').fetchone()[0]
+        return render_template('walrus.html', rule=rule, triggers=trigger_rows, mutes=mutes, mute_error=mute_error,
+                               abuse_total=abuse_total, abuse_users=abuse_users, top_abusers=top_abusers,
+                               active_walrus_count=len(active_triggers), total_triggers=total_triggers,
+                               today_triggers=today_triggers, warnings_sent=warnings_sent,
+                               window_hours=window_hours, threshold=threshold, now=now)
+
     @app.route('/admin/mutes', methods=['GET', 'POST'])
     @login_required
     def social_mutes():
@@ -6824,7 +7561,8 @@ def create_app(config=None):
         except RuntimeError as exc:
             error = str(exc)
 
-        chat_player = request.args.get('chat', '').strip()[:64]
+        can_archive = can('chat_archive')
+        chat_player = request.args.get('chat', '').strip()[:64] if can_archive else ''
         chat_now = ''
         chat_history, chat_other_recent, chat_error, chat_history_total = [], [], None, 0
         if chat_player and not re.fullmatch(r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}', chat_player):
@@ -6868,6 +7606,7 @@ def create_app(config=None):
         except sqlite3.Error:
             pass
         return render_template('mutes.html', mutes=mutes, error=error, players=players, global_mute=global_mute,
+                               can_archive=can_archive,
                                chat_player=chat_player, chat_now=chat_now, chat_history=chat_history,
                                chat_history_total=chat_history_total, chat_other_recent=chat_other_recent,
                                chat_error=chat_error)
@@ -7025,4 +7764,7 @@ def create_app(config=None):
     install_online_notice(app, login_required, current_role, current_admin, insert_admin_audit)
     from incidents_console import install as install_incidents
     install_incidents(app, login_required)
+    if app.config.get('WALRUS_AUTO_START', True):
+        threading.Thread(target=walrus_scan_loop, name='walrus-warning', daemon=True).start()
+        app.logger.info('海象预警后台扫描已启动 interval=%ss', app.config.get('WALRUS_SCAN_INTERVAL'))
     return app

@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from '_social_nav.html' import social_tabs %}
+{% from '_social_nav.html' import social_tabs with context %}
 {% block title %}禁言管理{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="{{ url_for('static', filename='mutes.css', v='20261217-mute1') }}">{% endblock %}
 {% block content %}
@@ -42,7 +42,7 @@
       <tbody>
       {% for m in mutes %}
         <tr>
-          <td class="cell-nowrap" data-label="玩家"><a href="{{ url_for('social_mutes', chat=m.userId) }}#chat">{{ m.name }}</a></td>
+          <td class="cell-nowrap" data-label="玩家">{% if can_archive %}<a href="{{ url_for('social_mutes', chat=m.userId) }}#chat">{{ m.name }}</a>{% else %}{{ m.name }}{% endif %}</td>
           <td class="monitor-endpoint__host cell-nowrap" data-label="用户 ID">{{ m.userId }}</td>
           <td class="cell-nowrap" data-label="解禁时间">{{ m.until_label }}</td>
           <td class="cell-wrap" data-label="原因">{{ m.reason or '—' }}</td>
@@ -55,6 +55,11 @@
     {% else %}<p class="monitor-empty">当前没有被禁言的玩家。</p>{% endif %}
   </section>
 
+  {% if not can_archive %}
+  <section class="panel" id="chat">
+    <div class="panel__header"><div><p class="section-kicker">CHAT ARCHIVE</p><h2>聊天归档查询</h2><p class="panel__subtitle">聊天归档需要单独的「聊天归档」权限，请由主管理员在子账号管理中分配。</p></div></div>
+  </section>
+  {% else %}
   <section class="panel" id="chat">
     <div class="panel__header"><div><p class="section-kicker">CHAT ARCHIVE</p><h2>聊天归档查询</h2><p class="panel__subtitle">输入玩家 UUID 查看其历史聊天，以及近 10 分钟内其他玩家的聊天记录。</p></div></div>
     <form class="filter-grid mutes-form" method="get">
@@ -83,5 +88,6 @@
     {% else %}<p class="monitor-empty">近 10 分钟内没有其他玩家的聊天记录。</p>{% endif %}
     {% endif %}
   </section>
+  {% endif %}
 </div>
 {% endblock %}
