@@ -1,21 +1,38 @@
 {% extends 'base.html' %}
 {% block title %}节点管理{% endblock %}
-{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static', filename='nodes.css', v='20261214-unify') }}">{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{{ url_for('static', filename='nodes.css', v='20261219-alloc2') }}">{% endblock %}
 {% block content %}
-<div class="page-stack nodes-page" data-nodes-endpoint="{{ url_for('nodes_data') }}" data-merge-endpoint="{{ url_for('nodes_merge') }}">
+<div class="page-stack nodes-page" data-nodes-endpoint="{{ url_for('nodes_data') }}" data-merge-endpoint="{{ url_for('nodes_merge') }}" data-allocation-endpoint="{{ url_for('nodes_allocation') }}">
   <input type="hidden" id="nodes-csrf" value="{{ csrf_token() }}">
 
   <section class="page-intro">
     <div>
       <p class="eyebrow">ROOM NODES</p>
       <h1>节点管理</h1>
-      <p class="page-intro__description">QWD 节点、房间占用与玩家分布；支持强制合并房间。</p>
+      <p class="page-intro__description">QWD 节点、房间占用与玩家分布；支持分配策略、强制合并房间。</p>
     </div>
     <div class="monitor-refresh" role="status" aria-live="off">
       <span class="monitor-refresh__dot" id="nodes-connection-dot" aria-hidden="true"></span>
       <span id="nodes-connection">正在读取节点</span>
       <span id="nodes-sampled-at">—</span>
     </div>
+  </section>
+
+  <section class="panel monitor-panel" id="allocation_policy" aria-labelledby="nodes-allocation-title">
+    <div class="panel__header">
+      <div>
+        <p class="section-kicker">ALLOCATION POLICY</p>
+        <h2 id="nodes-allocation-title">QWD 分配策略</h2>
+        <p class="panel__subtitle">控制新玩家房间分配；选择仅主/子服务器时，会把其他服务器上的在线玩家迁移到目标服务器房间。</p>
+      </div>
+    </div>
+    <div class="allocation-summary" id="allocation-summary" role="status">读取中…</div>
+    <div class="allocation-modes" role="radiogroup" aria-label="QWD 分配模式">
+      <button type="button" class="allocation-mode" data-mode="auto"><strong>默认自动分配</strong><span>按 QWD 默认策略在所有服务器中分配</span></button>
+      <button type="button" class="allocation-mode" data-mode="main"><strong>只分配主服务器 UDP 房间</strong><span id="allocation-main-host">{{ allocation.main_host or '47.109.156.100' }}</span></button>
+      <button type="button" class="allocation-mode" data-mode="sub"><strong>只分配到子服务器 UDP 房间</strong><span id="allocation-sub-host">{{ allocation.sub_host or '211.101.233.77' }}</span></button>
+    </div>
+    <p id="allocation-status" class="nodes-merge__status" role="status">正在读取分配策略…</p>
   </section>
 
   <section class="panel monitor-panel" id="cross_server_summary" aria-labelledby="nodes-servers-title">
@@ -89,5 +106,5 @@
     <p id="merge-status" class="nodes-merge__status" role="status">等待节点数据。</p>
   </section>
 </div>
-<script src="{{ url_for('static', filename='nodes.js', v='20261214-unify') }}" defer></script>
+<script src="{{ url_for('static', filename='nodes.js', v='20261219-alloc2') }}" defer></script>
 {% endblock %}

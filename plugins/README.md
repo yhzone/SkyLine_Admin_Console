@@ -23,7 +23,7 @@
 | `chat-mute.js` | 1.1.0 | 单人禁言与全服禁言拦截：读取 `chat_mute.json`，取消发言并只向本人回发提示 |
 | `online-notice.js` | 1.0.0 | 在线聊天公告本机控制面：`/run/skyline-online-notice` 逐人在线投递，离线不补发 |
 | `new-player-cairan.js` | 2.1.0 | AP25 彩染季新玩家初始化（自动补齐/存量补齐）；默认 `since: 0` 停用，需按上线时间配置 |
-| `friend-soft-delete.js` | 1.1.0 | 接管 `POST /service/relationship/api/v1/set_friend_soft_delete`，通过官方 `friendshipRepository` 双向软删除/恢复好友 |
+| `friend-soft-delete.js` | 1.3.0 | 兼容 XYSky rc15 未实现的 `POST /service/relationship/api/v1/set_friend_soft_delete`，通过官方 `friendshipRepository` 双向软删除/恢复好友 |
 
 ## 一键安装
 

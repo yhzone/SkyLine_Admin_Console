@@ -196,6 +196,7 @@ def monitor_ports():
 ADMIN_PERMISSIONS = {
     'dashboard': '总览',
     'players': '玩家中心',
+    'playtime': '在线时长',
     'tasks': '任务与活动',
     'social': '社交与审核',
     'chat_archive': '聊天归档',
@@ -214,6 +215,7 @@ ADMIN_PERMISSIONS = {
 ADMIN_PERMISSION_HINTS = {
     'dashboard': '在线人数、趋势与告警概览',
     'players': '玩家资料、货币、物品、Buff 与会话',
+    'playtime': '玩家在线时长统计',
     'tasks': '每日任务、季节排期、活动与季节投票',
     'social': '内容审核、举报、消息审核、行为审核',
     'chat_archive': '聊天归档页面、举报聊天上下文与官方聊天记录查询',
@@ -238,6 +240,7 @@ PERMISSION_PREFIXES = (
     ('/admin/api/nodes', 'nodes'),
     ('/admin/api/trends', 'trends'),
     ('/admin/account-binds', 'players'),
+    ('/admin/players/playtime', 'playtime'),
     ('/admin/players', 'players'),
     ('/admin/users', 'players'),
     ('/admin/user/', 'players'),
@@ -283,7 +286,7 @@ NAV_ENDPOINT_MODULES = {
     'players_list': 'players', 'players_profile_entry': 'players', 'player_height': 'players',
     'account_binds': 'players',
     'players_online': 'players', 'economy': 'players', 'dyes': 'players', 'player_items': 'players', 'player_buffs': 'players',
-    'user_detail': 'players', 'player_profile': 'players',
+    'user_detail': 'players', 'player_profile': 'players', 'playtime_stats': 'playtime',
     'tasks_daily': 'tasks', 'tasks_progress': 'tasks', 'seasons': 'tasks', 'tasks_events': 'tasks',
     'tasks_preview': 'tasks', 'season_vote_admin': 'tasks', 'tasks_static': 'tasks',
     'social': 'social', 'reports': 'social', 'chat_messages': 'chat_archive', 'chat_moderation': 'social',
@@ -296,7 +299,7 @@ NAV_ENDPOINT_MODULES = {
     'notify_single': 'notify', 'notify_broadcast': 'notify',
     'plugins_page': 'plugins', 'official_operations': 'plugins',
     'monitor_page': 'monitor', 'monitor_data': 'monitor', 'incidents_page': 'monitor', 'logs': 'logs',
-    'nodes_page': 'nodes', 'nodes_data': 'nodes', 'nodes_merge': 'nodes',
+    'nodes_page': 'nodes', 'nodes_data': 'nodes', 'nodes_merge': 'nodes', 'nodes_allocation': 'nodes',
     'trends_page': 'trends', 'trends_data': 'trends',
     'admin_accounts': 'admins',
     'walrus_alert': 'admins',
@@ -1157,8 +1160,39 @@ def qwd_debug_call(path, payload=None, timeout=5):
     return status, data
 
 
+def qwd_allocation_status():
+    result = {'available': False, 'error': None, 'mode': 'auto',
+              'main_host': '47.109.156.100', 'sub_host': '211.101.233.77',
+              'target_host': None, 'counts': {}}
+    try:
+        status, payload = qwd_debug_call('/debug/allocation', timeout=2)
+    except (OSError, http.client.HTTPException) as error:
+        result['error'] = f'QWD 连接失败: {error}'
+        return result
+    if status != 200 or not isinstance(payload, dict):
+        message = 'QWD 未授权' if status == 401 else f'QWD HTTP {status}'
+        data = payload.get('data') if isinstance(payload, dict) else None
+        if isinstance(data, dict) and isinstance(data.get('message'), str):
+            message = data['message']
+        result['error'] = message
+        return result
+    data = payload.get('data') if isinstance(payload.get('data'), dict) else {}
+    mode = data.get('mode')
+    if mode not in ('auto', 'main', 'sub'):
+        mode = 'auto'
+    result.update({'available': True, 'mode': mode,
+                   'main_host': str(data.get('mainHost') or result['main_host']),
+                   'sub_host': str(data.get('subHost') or result['sub_host']),
+                   'target_host': data.get('targetHost') if isinstance(data.get('targetHost'), str) else None,
+                   'counts': data.get('counts') if isinstance(data.get('counts'), dict) else {}})
+    return result
+
+
 def qwd_nodes_snapshot():
     snapshot = {'available': False, 'error': None, 'nodes': [], 'recommendations': [],
+                'allocation': {'available': False, 'error': 'QWD 不可用', 'mode': 'auto',
+                               'main_host': '47.109.156.100', 'sub_host': '211.101.233.77',
+                               'target_host': None, 'counts': {}},
                 'summary': {'nodes': 0, 'healthy': 0, 'rooms': 0, 'players': 0, 'capacity': 0},
                 'sampled_at': int(time.time())}
     try:
@@ -1275,10 +1309,12 @@ def qwd_nodes_snapshot():
         if isinstance(item.get('capacity'), int) and not isinstance(item.get('capacity'), bool):
             entry['capacity'] += item['capacity']
     servers = sorted(servers.values(), key=lambda row: (-row['nodes'], row['host']))
+    allocation = qwd_allocation_status()
     snapshot.update({
         'available': True,
         'nodes': nodes,
         'servers': servers,
+        'allocation': allocation,
         'recommendations': qwd_merge_recommendations(nodes),
         'summary': {'nodes': len(nodes), 'healthy': healthy,
                     'rooms': total_rooms, 'players': total_players,
@@ -2516,6 +2552,7 @@ def create_app(config=None):
         return render_template('nodes.html',
                                servers=snapshot.get('servers') or [],
                                nodes_summary=snapshot.get('summary') or {},
+                               allocation=snapshot.get('allocation') or {},
                                nodes_error=snapshot.get('error'))
 
     @app.get('/admin/api/nodes')
@@ -2587,6 +2624,34 @@ def create_app(config=None):
                         'source_room_id': source_room_id,
                         'target_room_id': target_room_id,
                         'target_node_id': target_node.get('node_id')})
+
+    @app.post('/admin/api/nodes/allocation')
+    @login_required
+    def nodes_allocation():
+        mode = request.form.get('mode', '').strip()
+        if mode not in ('auto', 'main', 'sub'):
+            return jsonify({'ok': False, 'error': '无效的分配模式'}), 400
+        try:
+            status, result = qwd_debug_call('/debug/allocation', payload={'mode': mode}, timeout=25)
+        except (OSError, http.client.HTTPException) as error:
+            return jsonify({'ok': False, 'error': f'QWD 连接失败: {error}'}), 502
+        if status != 200 or not isinstance(result, dict):
+            message = 'QWD 未授权' if status == 401 else f'QWD HTTP {status}'
+            data = result.get('data') if isinstance(result, dict) else None
+            if isinstance(data, dict) and isinstance(data.get('message'), str):
+                message = data['message']
+            return jsonify({'ok': False, 'error': message}), 502
+        code = result.get('code')
+        if code not in (0, None):
+            data = result.get('data') if isinstance(result.get('data'), dict) else {}
+            return jsonify({'ok': False, 'error': data.get('message') or f'QWD 拒绝切换分配模式（code={code}）'}), 409
+        data = result.get('data') if isinstance(result.get('data'), dict) else {}
+        allocation = {'available': True, 'mode': data.get('mode', mode),
+                      'main_host': data.get('mainHost', '47.109.156.100'),
+                      'sub_host': data.get('subHost', '211.101.233.77'),
+                      'target_host': data.get('targetHost')}
+        app.logger.info('QWD allocation mode -> %s reassigned=%s', mode, data.get('reassigned'))
+        return jsonify({'ok': True, 'allocation': allocation, 'reassigned': data.get('reassigned')})
 
     @app.get('/admin/trends')
     @login_required
@@ -4815,6 +4880,152 @@ def create_app(config=None):
         return module_page('在线状态', '当前在线玩家列表。',
                            cards=[{'label': '在线连接', 'value': (data or {}).get('count', 0), 'hint': '实时连接'}],
                            table=table if rows else None, note=error or (data or {}).get('source'))
+
+    @app.get('/admin/players/playtime')
+    @login_required
+    def playtime_stats():
+        search = request.args.get('search', '').strip()[:120]
+        try:
+            page_no = max(1, int(request.args.get('page', '1')))
+        except ValueError:
+            page_no = 1
+        data, error = official_safe('playtime-stats', {'search': search, 'page': page_no, 'pageSize': PAGE_SIZE})
+        data = data if isinstance(data, dict) else {}
+
+        def duration_text(seconds):
+            seconds = max(0, int(round(float(seconds or 0))))
+            if seconds < 60:
+                return f'{seconds} 秒'
+            days, rem = divmod(seconds, 86400)
+            hours, rem = divmod(rem, 3600)
+            minutes = rem // 60
+            if days:
+                return f'{days} 天 {hours} 小时'
+            if hours:
+                return f'{hours} 小时 {minutes} 分'
+            return f'{minutes} 分'
+
+        def time_text(ms):
+            if not ms:
+                return '—'
+            return datetime.fromtimestamp(int(ms) / 1000, BEIJING_TZ).strftime('%m-%d %H:%M')
+
+        def hours_value(seconds):
+            return round(max(0.0, float(seconds or 0)) / 3600.0, 1)
+
+        def build_line_chart(labels, series, unit, show_every=1):
+            values = [float(v or 0) for item in series for v in item.get('values', [])]
+            raw_max = max(values, default=0.0)
+            if raw_max <= 0:
+                max_val = 1.0
+            else:
+                exp = math.floor(math.log10(raw_max))
+                base = 10 ** exp
+                frac = raw_max / base
+                nice = 1 if frac <= 1 else 2 if frac <= 2 else 5 if frac <= 5 else 10
+                max_val = float(nice * base)
+            width, height = 640, 220
+            left, right, top, bottom = 46, 14, 14, 30
+            plot_w = width - left - right
+            plot_h = height - top - bottom
+            base_y = top + plot_h
+            count = len(labels)
+            xs = [left + (plot_w * index / (count - 1) if count > 1 else plot_w / 2) for index in range(count)]
+            ticks = []
+            for index in range(5):
+                value = max_val * index / 4.0
+                y = base_y - plot_h * index / 4.0
+                label = f'{value:.0f}' if unit == '人' else f'{value:.1f}'.rstrip('0').rstrip('.')
+                ticks.append({'y': round(y, 1), 'label': label})
+            x_labels = [{'x': round(xs[index], 1), 'text': labels[index]}
+                        for index in range(count) if index % show_every == 0 or index == count - 1]
+            built = []
+            for item in series:
+                vals = [max(0.0, float(v or 0)) for v in item.get('values', [])]
+                points = []
+                for index, value in enumerate(vals):
+                    x = xs[index] if index < len(xs) else xs[-1]
+                    y = base_y - plot_h * (value / max_val)
+                    points.append((round(x, 1), round(y, 1)))
+                path = 'M ' + ' L '.join(f'{x},{y}' for x, y in points)
+                dots = [{'x': points[index][0], 'y': points[index][1],
+                         'title': f"{item.get('name', '')} · {labels[index]} · {vals[index]:g} {unit}"}
+                        for index in range(min(len(labels), len(points)))]
+                built.append({'name': item.get('name', ''), 'color': item.get('color', '#2f67e8'),
+                              'path': path, 'dots': dots})
+            return {'width': width, 'height': height, 'left': left, 'right': right, 'top': top, 'bottom': bottom,
+                    'base_y': base_y, 'plot_w': plot_w, 'plot_h': plot_h, 'ticks': ticks,
+                    'x_labels': x_labels, 'series': built, 'unit': unit}
+
+        cards_data = data.get('cards') if isinstance(data.get('cards'), dict) else {}
+        cards = []
+        for key, label, tone in [('today', '今日在线时长', 'today'), ('7d', '近 7 天在线时长', 'week'),
+                                 ('30d', '近 30 天在线时长', 'month'), ('all', '累计在线时长', 'all')]:
+            item = cards_data.get(key) if isinstance(cards_data.get(key), dict) else {}
+            users = int(item.get('users', 0) or 0)
+            seconds = float(item.get('seconds', 0) or 0)
+            cards.append({'key': key, 'label': label, 'tone': tone,
+                          'value': duration_text(seconds),
+                          'users': users, 'avg': duration_text(seconds / users if users else 0)})
+        api_rows = data.get('rows') if isinstance(data.get('rows'), list) else []
+        table = None
+        if api_rows:
+            table = {
+                'headers': ['玩家', 'ID', '今日', '近 7 天', '近 30 天', '累计', '会话次数', '最近上线'],
+                'rows': [[row.get('username') or '未命名', row.get('user_id'),
+                          duration_text(row.get('today', row.get('seconds', 0))),
+                          duration_text(row.get('seven', row.get('seconds', 0))),
+                          duration_text(row.get('thirty', row.get('seconds', 0))),
+                          duration_text(row.get('all', row.get('seconds', 0))),
+                          str(row.get('sessions', 0)), time_text(row.get('last_start'))] for row in api_rows],
+                'links': [url_for('player_profile', user_id=row.get('user_id')) for row in api_rows] if can('players') else [],
+            }
+        daily_raw = data.get('daily') if isinstance(data.get('daily'), list) else []
+        daily = []
+        for item in daily_raw:
+            seconds = max(0.0, float(item.get('seconds') or 0))
+            daily.append({'date': item.get('date') or '', 'label': item.get('label') or '',
+                          'hours': hours_value(seconds), 'users': int(item.get('users', 0) or 0),
+                          'peak': int(item.get('peak', 0) or 0)})
+        hourly_raw = data.get('hourly') if isinstance(data.get('hourly'), list) else []
+        hourly_by_hour = {int(item.get('hour', 0)): item for item in hourly_raw if isinstance(item, dict)}
+        hourly = []
+        for hour in range(24):
+            item = hourly_by_hour.get(hour, {})
+            seconds = max(0.0, float(item.get('seconds') or 0))
+            hourly.append({'hour': hour, 'label': f'{hour:02d}', 'hours': hours_value(seconds)})
+        peak = max(hourly, key=lambda item: item['hours'], default=None)
+        daily_peak = max(daily, key=lambda item: item['hours'], default=None)
+        online_peak = max(daily, key=lambda item: item['peak'], default=None)
+        online_active = max(daily, key=lambda item: item['users'], default=None)
+        chart_duration = build_line_chart([item['label'] for item in daily],
+                                          [{'name': '在线时长', 'color': '#2f67e8', 'values': [item['hours'] for item in daily]}],
+                                          '小时', show_every=1)
+        chart_online = build_line_chart([item['label'] for item in daily],
+                                        [{'name': '活跃玩家', 'color': '#0f9f84', 'values': [item['users'] for item in daily]},
+                                         {'name': '峰值同时在线', 'color': '#d08a2e', 'values': [item['peak'] for item in daily]}],
+                                        '人', show_every=2)
+        chart_hourly = build_line_chart([item['label'] for item in hourly],
+                                        [{'name': '在线时长', 'color': '#16a085', 'values': [item['hours'] for item in hourly]}],
+                                        '小时', show_every=3)
+        avg_all = cards[-1]['avg'] if cards else '0 秒'
+        current_page = int(data.get('page') or page_no)
+        pages = int(data.get('pages') or 1)
+        next_page = {'page': current_page, 'pages': pages,
+                     'prev': url_for('playtime_stats', search=search, page=current_page - 1) if current_page > 1 else None,
+                     'next': url_for('playtime_stats', search=search, page=current_page + 1) if current_page < pages else None}
+        coverage_ms = int(data.get('coverageStart') or 0)
+        coverage_text = datetime.fromtimestamp(coverage_ms / 1000, BEIJING_TZ).strftime('%Y-%m-%d %H:%M') if coverage_ms else '本次上线后'
+        note = error or ('数据来源：admin-bridge 通过官方插件事件 onPlayerConnect / onPlayerDisconnect 实时统计并持久化；统计自 ' + coverage_text + ' 起。')
+        if data.get('backfillRunning'):
+            note += ' 历史连接日志回填中，完成后刷新页面查看完整历史时长。'
+        elif data.get('backfillError'):
+            note += ' 历史日志回填异常：' + str(data.get('backfillError'))[:160]
+        return render_template('playtime.html', cards=cards, table=table, search=search,
+                               chart_duration=chart_duration, chart_online=chart_online, chart_hourly=chart_hourly,
+                               daily_peak=daily_peak, online_peak=online_peak, online_active=online_active,
+                               peak=peak, avg_all=avg_all,
+                               next_page=next_page, note=note, total=int(data.get('total') or 0))
 
     @app.get('/admin/players/items')
     @login_required

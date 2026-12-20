@@ -2,6 +2,33 @@
 
 All notable changes to Skyline Admin Console are documented here. The format follows Keep a Changelog and the project uses Semantic Versioning.
 
+## [2.18.0Preview] - 2026-12-20
+
+### Added
+
+- 玩家中心新增在线时长统计：今日、近 7 天、近 30 天、累计在线时长、人均在线时长、玩家明细、近 14 天在线时长趋势、在线人数趋势和近 7 天时段分布。
+- 节点管理新增 QWD 分配策略：默认自动分配、仅主服务器 UDP 房间、仅子服务器 UDP 房间；切换到单一服务器时迁移其他服务器在线玩家到目标房间。
+- QWD 分配策略支持主/子服务器房间与玩家数量摘要、策略状态持久化、迁移重试和节点管理页面反馈。
+
+### Changed
+
+- README、插件文档与发布说明更新为 XYSky `v1.1.5-rc15`，同步客户端 `0.35.6.0.1.6`。
+- `friend-soft-delete.js` 升级到 1.3.0：确认 rc15 仍未实现 `set_friend_soft_delete` 原生端点，保留兼容处理器并通过官方 `friendshipRepository` 双向软删除/恢复好友。
+- XYSky rc15 QWD API Token 适配：XYSky `udp.apiToken` 与 QWD `http.api_token` 使用同一 Bearer Token；无 token 的 allocator 请求被拒绝。
+- XYSky rc15 新增的好友关注接口交由原生账号服务处理，不由管理插件接管。
+
+### Fixed
+
+- 修复在线时长统计首次历史回填、重连和服务重启边界导致的异常长会话；回填覆盖历史连接日志并避免重叠连接重复计时。
+- 修复在线时长页面玩家明细标题对齐与图表渲染；图表改为 SVG 折线图并补充在线人数趋势。
+- 修复节点管理 QWD 分配摘要在窄屏下超出边框的问题。
+- 修复 rc15 升级后 QWD Token 配置实际读取路径不一致的问题，统一写入 QWD 生效配置和 XYSky `module.yml`。
+
+### Compatibility
+
+- 官方 rc15 发布说明：同步 XYSKY `0.35.6.0.1.6`；调整 UDP 配置并新增 QWD API Token。
+- 生产升级前应备份 XYSky 二进制、签名文件、配置、插件、数据库、QWD 配置和 systemd 单元。
+
 ## [2.16.0] - 2026-12-18
 
 ### Added

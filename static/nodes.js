@@ -5,7 +5,7 @@ var connection = document.querySelector('#nodes-connection');
 var connectionDot = document.querySelector('#nodes-connection-dot');
 var sampledAt = document.querySelector('#nodes-sampled-at');
 var csrfInput = document.querySelector('#nodes-csrf');
-var state = { data: null, refreshing: false, merging: false, nodesExpanded: false, roomsExpanded: false };
+var state = { data: null, refreshing: false, merging: false, allocating: false, nodesExpanded: false, roomsExpanded: false };
 
 function setText(id, value) {
   var element = document.getElementById(id);
@@ -251,6 +251,116 @@ function updateMergeButton() {
   button.disabled = state.merging || !source || !target || !source.value || !target.value || source.value === target.value;
 }
 
+function allocationModeLabel(mode) {
+  if (mode === 'main') return '只分配主服务器 UDP 房间';
+  if (mode === 'sub') return '只分配到子服务器 UDP 房间';
+  return '默认自动分配';
+}
+
+function renderAllocation(allocation) {
+  var status = document.getElementById('allocation-status');
+  var summary = document.getElementById('allocation-summary');
+  var buttons = document.querySelectorAll('.allocation-mode');
+  var data = allocation || {};
+  var available = data.available === true;
+  var mode = data.mode === 'main' || data.mode === 'sub' ? data.mode : 'auto';
+  var counts = data.counts || {};
+  var mainHost = data.main_host || '47.109.156.100';
+  var subHost = data.sub_host || '211.101.233.77';
+  setText('allocation-main-host', mainHost);
+  setText('allocation-sub-host', subHost);
+  var mainCount = counts[mainHost] || { rooms: 0, players: 0 };
+  var subCount = counts[subHost] || { rooms: 0, players: 0 };
+  if (summary) {
+    while (summary.firstChild) summary.removeChild(summary.firstChild);
+    if (!available) {
+      summary.appendChild(element('span', 'allocation-summary__item is-error', '分配策略不可用'));
+    } else {
+      summary.appendChild(element('span', 'allocation-summary__item', '当前模式：' + allocationModeLabel(mode)));
+      summary.appendChild(element('span', 'allocation-summary__item', '主服务器 ' + (mainCount.rooms || 0) + ' 房 / ' + (mainCount.players || 0) + ' 人'));
+      summary.appendChild(element('span', 'allocation-summary__item', '子服务器 ' + (subCount.rooms || 0) + ' 房 / ' + (subCount.players || 0) + ' 人'));
+    }
+  }
+  buttons.forEach(function (button) {
+    var active = button.getAttribute('data-mode') === mode;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-checked', active ? 'true' : 'false');
+    button.disabled = state.allocating || !available;
+  });
+  if (status) {
+    status.className = 'nodes-merge__status' + (available ? ' is-ok' : ' is-error');
+    if (!available) status.textContent = '分配策略不可用：' + (data.error || 'QWD 未返回数据');
+    else if (!state.allocating) status.textContent = '当前生效：' + allocationModeLabel(mode) + '。切换为仅主/子服务器时，QWD 会把其他服务器上的在线玩家迁移到目标服务器房间。';
+  }
+}
+
+function postAllocation(mode) {
+  if (state.allocating || !allocationEndpoint) return;
+  var label = allocationModeLabel(mode);
+  var message = mode === 'auto'
+    ? '确认恢复默认自动分配？'
+    : '确认切换为「' + label + '」？QWD 会立即把其他服务器上的在线玩家迁移到目标服务器房间，期间可能短暂断线重连。';
+  if (!window.confirm(message)) return;
+  state.allocating = true;
+  renderAllocation((state.data || {}).allocation);
+  var status = document.getElementById('allocation-status');
+  if (status) {
+    status.className = 'nodes-merge__status';
+    status.textContent = '正在切换为「' + label + '」…';
+  }
+  var body = new URLSearchParams();
+  body.append('csrf_token', csrfInput ? csrfInput.value : '');
+  body.append('mode', mode);
+  var request = new XMLHttpRequest();
+  request.open('POST', allocationEndpoint, true);
+  request.withCredentials = true;
+  request.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded;charset=UTF-8');
+  request.setRequestHeader('Accept', 'application/json');
+  request.timeout = 45000;
+  request.onreadystatechange = function () {
+    if (request.readyState !== 4) return;
+    state.allocating = false;
+    var result = null;
+    try { result = JSON.parse(request.responseText); } catch (error) {}
+    if (request.status >= 200 && request.status < 300 && result && result.ok) {
+      var reassigned = result.reassigned;
+      var extra = '';
+      if (reassigned) {
+        extra = '，迁移 ' + (reassigned.moved || 0) + '/' + (reassigned.total || 0) + ' 名玩家';
+        if (reassigned.failed) extra += '，失败 ' + reassigned.failed + ' 人';
+      }
+      if (status) {
+        status.className = 'nodes-merge__status is-ok';
+        status.textContent = '已切换为「' + label + '」' + extra + '。';
+      }
+      window.setTimeout(refresh, 800);
+      return;
+    }
+    if (status) {
+      status.className = 'nodes-merge__status is-error';
+      status.textContent = '切换失败：' + ((result && result.error) || ('HTTP ' + request.status));
+    }
+    renderAllocation((state.data || {}).allocation);
+  };
+  request.onerror = function () {
+    state.allocating = false;
+    if (status) {
+      status.className = 'nodes-merge__status is-error';
+      status.textContent = '切换失败：网络请求失败。';
+    }
+    renderAllocation((state.data || {}).allocation);
+  };
+  request.ontimeout = function () {
+    state.allocating = false;
+    if (status) {
+      status.className = 'nodes-merge__status is-error';
+      status.textContent = '切换请求超时，请刷新后确认当前分配策略。';
+    }
+    renderAllocation((state.data || {}).allocation);
+  };
+  request.send(body.toString());
+}
+
 function render(data) {
   state.data = data;
   var summary = data.summary || {};
@@ -274,10 +384,12 @@ function render(data) {
     renderRecommendations(data);
     var button = document.getElementById('merge-button');
     if (button) button.disabled = true;
+    renderAllocation({ available: false, error: data.error || 'QWD 不可用' });
     connection.textContent = '节点不可用：' + (data.error || '未知错误');
     connectionDot.classList.remove('is-connected');
     return;
   }
+  renderAllocation(data.allocation);
   replaceRows('nodes-table', nodeRows(data.nodes || []), 5, '没有节点数据');
   var roomCount = renderRooms(data.nodes || []);
   updateExpandButtons((data.nodes || []).length, roomCount);
@@ -476,11 +588,16 @@ function merge() {
   postMerge(source.value, target.value, button, status);
 }
 if (page) {
+  var allocationEndpoint = page.getAttribute('data-allocation-endpoint');
+  var allocationButtons = document.querySelectorAll('.allocation-mode');
   var sourceSelect = document.getElementById('merge-source');
   var targetSelect = document.getElementById('merge-target');
   var mergeButton = document.getElementById('merge-button');
   var nodesExpand = document.getElementById('nodes-expand');
   var roomsExpand = document.getElementById('rooms-expand');
+  allocationButtons.forEach(function (button) {
+    button.addEventListener('click', function () { postAllocation(button.getAttribute('data-mode')); });
+  });
   if (sourceSelect) sourceSelect.addEventListener('change', function () { refreshMergeSelectors(state.data || {}); });
   if (targetSelect) targetSelect.addEventListener('change', updateMergeButton);
   if (mergeButton) mergeButton.addEventListener('click', merge);

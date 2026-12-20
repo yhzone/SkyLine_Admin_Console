@@ -19,7 +19,7 @@
 {%- endmacro %}
 {% if session.get('authenticated') %}
 {% set nav = [
-  ('玩家中心', 'players', [('玩家搜索', 'players_list'), ('玩家资料', 'players_profile_entry'), ('身高体型', 'player_height'), ('在线状态', 'players_online'), ('货币与奖励', 'economy'), ('染料发放', 'dyes'), ('账号绑定', 'account_binds'), ('物品/消耗品', 'player_items'), ('Buff/存档', 'player_buffs')]),
+  ('玩家中心', 'players', [('玩家搜索', 'players_list'), ('玩家资料', 'players_profile_entry'), ('身高体型', 'player_height'), ('在线状态', 'players_online'), ('在线时长', 'playtime_stats'), ('货币与奖励', 'economy'), ('染料发放', 'dyes'), ('账号绑定', 'account_binds'), ('物品/消耗品', 'player_items'), ('Buff/存档', 'player_buffs')]),
   ('任务与活动', 'calendar', [('每日任务', 'tasks_daily'), ('任务进度', 'tasks_progress'), ('季节排期', 'seasons'), ('活动日程', 'tasks_events'), ('活动预览', 'tasks_preview'), ('季节投票', 'season_vote_admin'), ('静态数据', 'tasks_static')]),
   ('社交与审核', 'shield', [('内容审核', 'social'), ('举报处理', 'reports'), ('聊天归档', 'chat_messages'), ('消息审核', 'chat_moderation'), ('行为审核', 'behavior_review'), ('违规/处罚', 'social_infractions'), ('好友关系', 'social_friends'), ('海象预警', 'walrus_alert')]),
   ('消息中心', 'mail', [('单人消息', 'messages_single'), ('全服邮件', 'messages_broadcast'), ('消息状态', 'messages_status'), ('MOTD 公告', 'motd')]),

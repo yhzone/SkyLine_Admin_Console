@@ -3,6 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const zlib = require('node:zlib');
 const secretFile = process.env.ADMIN_BRIDGE_SECRET_FILE || '/opt/xysky/data/server/admin_bridge.json';
 const SYSTEM_BROADCAST_USER_ID = process.env.SYSTEM_BROADCAST_USER_ID || '00000000-0000-0000-0000-000000000001';
 // Shared source embedded at build time in each plugin. The admin API is local only.
@@ -130,6 +131,206 @@ module.exports = {
     const uid = b => string(b.userId, '玩家 ID', 128);
     const enqueue=stateQueue(api.logger);
     let dailyCache=null, pendingStats=null;
+    // 在线时长统计：通过官方插件连接事件采集，状态持久化为 JSON 文件，不直接读写数据库。
+    const PLAYTIME_FILE = process.env.XYSKY_PLAYTIME_FILE || '/opt/xysky-admin/state/playtime_sessions.json';
+    const playtimeSessions = [];
+    let playtimeSaveTimer = null;
+    let playtimeBackfilled = false;
+    let playtimeBackfillRunning = false;
+    let playtimeBackfillError = null;
+    function playtimeLoad() {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(PLAYTIME_FILE, 'utf8'));
+        playtimeBackfilled = parsed.backfilled === true;
+        const savedAt = Number(parsed.updatedAt) || Date.now();
+        if (Array.isArray(parsed.sessions)) {
+          for (const item of parsed.sessions) {
+            if (!item || typeof item !== 'object') continue;
+            const userId = String(item.u || '').slice(0, 128);
+            const connId = String(item.c || '').slice(0, 128);
+            const start = Number(item.s);
+            let end = item.e == null ? null : Number(item.e);
+            if (!userId || !connId || !Number.isFinite(start)) continue;
+            if (end != null && (!Number.isFinite(end) || end < start)) continue;
+            if (end == null) end = Math.max(start, Math.min(Date.now(), savedAt));
+            playtimeSessions.push({ c: connId, u: userId, s: Math.trunc(start), e: Math.trunc(end), ip: String(item.ip || '').slice(0, 64) });
+          }
+        }
+      } catch (error) {
+        if (error.code !== 'ENOENT') api.logger.warn('playtime state read failed: ' + error.message);
+      }
+    }
+    function playtimePersistNow() {
+      try {
+        fs.mkdirSync(path.dirname(PLAYTIME_FILE), { recursive: true, mode: 0o700 });
+        const tmp = PLAYTIME_FILE + '.tmp-' + process.pid;
+        fs.writeFileSync(tmp, JSON.stringify({ version: 1, updatedAt: Date.now(), backfilled: playtimeBackfilled, sessions: playtimeSessions }), { mode: 0o600 });
+        fs.renameSync(tmp, PLAYTIME_FILE);
+      } catch (error) {
+        api.logger.warn('playtime state write failed: ' + error.message);
+      }
+    }
+    function playtimeScheduleSave() {
+      if (playtimeSaveTimer) return;
+      playtimeSaveTimer = setTimeout(() => { playtimeSaveTimer = null; playtimePersistNow(); }, 1200);
+      playtimeSaveTimer.unref?.();
+    }
+    function playtimeAdd(userId, connId, ip) {
+      const uid = String(userId || '').slice(0, 128);
+      const conn = String(connId || '').slice(0, 128);
+      if (!uid || !conn) return;
+      if (playtimeSessions.some(item => item.c === conn && item.e == null)) return;
+      playtimeSessions.push({ c: conn, u: uid, s: Date.now(), e: null, ip: String(ip || '').slice(0, 64) });
+      playtimeScheduleSave();
+    }
+    function playtimeEnd(userId, connId, stillOnline) {
+      const now = Date.now();
+      const uid = String(userId || '').slice(0, 128);
+      const conn = String(connId || '').slice(0, 128);
+      let changed = false;
+      for (let index = playtimeSessions.length - 1; index >= 0; index--) {
+        const item = playtimeSessions[index];
+        if (item.e != null) continue;
+        if ((conn && item.c === conn) || (!stillOnline && uid && item.u === uid)) {
+          item.e = Math.max(item.s, now);
+          changed = true;
+        }
+      }
+      if (changed) playtimeScheduleSave();
+    }
+    const PLAYTIME_LOG_RE = /\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3})\].*?\[Plugin:connection-logger\]\s+(玩家上线|玩家下线)\s+uuid=([0-9a-fA-F-]{36})\s+conn=([0-9a-fA-F-]{36})(.*)$/;
+    const PLAYTIME_START_RE = /\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3})\].*?\[Plugin:connection-logger\]\s+connection-logger enable/;
+    function playtimeScanLog(filePath, onRecord) {
+      return new Promise((resolve, reject) => {
+        let input = fs.createReadStream(filePath);
+        if (filePath.endsWith('.gz')) input = input.pipe(zlib.createGunzip());
+        let pending = Buffer.alloc(0);
+        const handle = lineBuf => {
+          if (!lineBuf.includes('Plugin:connection-logger')) return;
+          const line = lineBuf.toString('utf8').replace(/\x1b\[[0-9;]*m/g, '');
+          const startMatch = PLAYTIME_START_RE.exec(line);
+          if (startMatch) {
+            const ts = Date.parse(startMatch[1].replace(' ', 'T') + '+08:00');
+            if (Number.isFinite(ts)) onRecord({ ts, kind: 'restart' });
+            return;
+          }
+          const match = PLAYTIME_LOG_RE.exec(line);
+          if (!match) return;
+          const ts = Date.parse(match[1].replace(' ', 'T') + '+08:00');
+          if (!Number.isFinite(ts)) return;
+          const stillMatch = /仍在线=(true|false)/.exec(match[5] || '');
+          onRecord({ ts, kind: match[2] === '玩家上线' ? 'online' : 'offline', userId: match[3], connId: match[4], stillOnline: stillMatch ? stillMatch[1] === 'true' : false });
+        };
+        input.on('data', chunk => {
+          pending = Buffer.concat([pending, chunk]);
+          let index;
+          while ((index = pending.indexOf(10)) >= 0) {
+            handle(pending.subarray(0, index));
+            pending = pending.subarray(index + 1);
+          }
+        });
+        input.on('end', () => { if (pending.length) handle(pending); resolve(); });
+        input.on('error', reject);
+      });
+    }
+    async function playtimeBackfill() {
+      if (playtimeBackfillRunning || playtimeBackfilled) return;
+      playtimeBackfillRunning = true;
+      playtimeBackfillError = null;
+      try {
+        const logPath = process.env.XYSKY_PLAYTIME_LOG || '/opt/xysky/xysky.log';
+        const logDir = path.dirname(logPath);
+        const baseName = path.basename(logPath);
+        let files = [];
+        try {
+          files = fs.readdirSync(logDir).filter(name => name === baseName || (name.startsWith(baseName + '.') && !name.includes('.tmp'))).sort();
+        } catch { files = []; }
+        const stateConns = new Set(playtimeSessions.map(item => item.c));
+        const stateStart = playtimeSessions.reduce((min, item) => item.s < min ? item.s : min, Infinity);
+        const records = [];
+        for (const name of files) {
+          try {
+            await playtimeScanLog(path.join(logDir, name), record => records.push(record));
+          } catch (error) {
+            playtimeBackfillError = '历史日志读取失败：' + error.message;
+            api.logger.warn('playtime backfill read failed: ' + error.message);
+          }
+        }
+        const recordRank = kind => kind === 'restart' ? 0 : (kind === 'online' ? 1 : 2);
+        records.sort((left, right) => left.ts - right.ts || recordRank(left.kind) - recordRank(right.kind));
+        const historical = new Map();
+        const openByUser = new Map();
+        const closeUserSessions = (userId, ts, exceptConn) => {
+          const list = openByUser.get(userId) || [];
+          const remaining = [];
+          for (const item of list) {
+            if (item.e == null && item.c !== exceptConn) item.e = Math.max(item.s, ts);
+            if (item.e == null) remaining.push(item);
+          }
+          openByUser.set(userId, remaining);
+        };
+        for (const record of records) {
+          if (record.kind === 'restart') {
+            for (const list of openByUser.values()) {
+              for (const item of list) if (item.e == null) item.e = Math.max(item.s, record.ts);
+            }
+            openByUser.clear();
+            continue;
+          }
+          if (record.kind === 'online') {
+            if (historical.has(record.connId)) {
+              const existing = historical.get(record.connId);
+              if (existing && existing.e == null) continue;
+            }
+            closeUserSessions(record.userId, record.ts, null);
+            const item = { c: record.connId, u: record.userId, s: record.ts, e: null };
+            historical.set(record.connId, item);
+            const list = openByUser.get(record.userId) || [];
+            list.push(item);
+            openByUser.set(record.userId, list);
+          } else {
+            const item = historical.get(record.connId);
+            if (item && item.e == null) {
+              item.e = Math.max(item.s, record.ts);
+              const list = openByUser.get(record.userId) || [];
+              openByUser.set(record.userId, list.filter(entry => entry.e == null));
+            }
+            if (!record.stillOnline) closeUserSessions(record.userId, record.ts, null);
+          }
+        }
+        let added = 0;
+        for (const item of historical.values()) {
+          if (!item.u || !item.c || stateConns.has(item.c)) continue;
+          if (item.e == null) {
+            item.e = Number.isFinite(stateStart) && item.s < stateStart ? stateStart : Date.now();
+            item.e = Math.max(item.s, item.e);
+          }
+          if (item.e <= item.s) continue;
+          playtimeSessions.push({ c: item.c, u: item.u, s: item.s, e: item.e, ip: '' });
+          added++;
+        }
+        playtimeSessions.sort((left, right) => left.s - right.s);
+        if (!playtimeBackfillError) playtimeBackfilled = true;
+        playtimePersistNow();
+        api.logger.info(`playtime backfill complete: sessions=${playtimeSessions.length} added=${added} files=${files.length}`);
+      } catch (error) {
+        playtimeBackfillError = '历史日志回填失败：' + error.message;
+        api.logger.warn('playtime backfill failed: ' + error.message);
+      } finally {
+        playtimeBackfillRunning = false;
+      }
+    }
+    playtimeLoad();
+    api.on('onPlayerConnect', event => {
+      try { playtimeAdd(event.getUuid(), event.getConnectionId(), event.getRemoteAddress()); } catch { api.logger.warn('playtime connect track failed'); }
+    });
+    api.on('onPlayerDisconnect', event => {
+      try { playtimeEnd(event.getUuid(), event.getConnectionId(), Boolean(event.isStillOnline())); } catch { api.logger.warn('playtime disconnect track failed'); }
+    });
+    const playtimeKeepalive = setInterval(() => {
+      if (playtimeSessions.some(item => item.e == null)) playtimePersistNow();
+    }, 60000);
+    playtimeKeepalive.unref?.();
       api.on('onPlayerChat', async event => {
         try {
           const text = String(event.getMessage() || '').trim();
@@ -257,6 +458,142 @@ module.exports = {
         const users = ids.length ? await db.userRepository.getUsersByIds(ids) : [];
         const rows = await Promise.all(users.map(async row => ({ ...publicUser(row), status: await db.playerStatusRepository.getPlayerStatus(row.user_id) })));
         return { count: ids.length, rows, source: '官方 WebSocket 在线连接，不等同 UDP 房间人数' };
+      },
+      'playtime-stats': async b => {
+        const rawSearch = String(b.search || '').trim().slice(0, 120);
+        const search = rawSearch.toLowerCase();
+        const pageSize = Math.max(1, Math.min(100, Math.floor(Number(b.pageSize) || 50)));
+        const requestedPage = Math.max(1, Math.floor(Number(b.page) || 1));
+        const now = Date.now();
+        const bjNow = new Date(now + 8 * 3600 * 1000);
+        const todayStart = Date.UTC(bjNow.getUTCFullYear(), bjNow.getUTCMonth(), bjNow.getUTCDate()) - 8 * 3600 * 1000;
+        const ranges = { today: todayStart, '7d': now - 7 * 86400000, '30d': now - 30 * 86400000, all: null };
+        const onlineIds = api.ws.getOnlineUserIds().map(String);
+        const onlineSet = new Set(onlineIds);
+        function aggregate(startMs, endMs) {
+          const byUser = new Map();
+          const limit = endMs == null ? now : endMs;
+          for (const item of playtimeSessions) {
+            const start = Math.max(item.s, startMs == null ? item.s : startMs);
+            const end = Math.min(item.e == null ? now : item.e, limit);
+            if (end <= start) continue;
+            let entry = byUser.get(item.u);
+            if (!entry) { entry = { intervals: [], sessions: 0, lastStart: 0 }; byUser.set(item.u, entry); }
+            entry.intervals.push([start, end]);
+            entry.sessions += 1;
+            if (item.s > entry.lastStart) entry.lastStart = item.s;
+          }
+          for (const entry of byUser.values()) {
+            entry.intervals.sort((left, right) => left[0] - right[0]);
+            let total = 0, curStart = -1, curEnd = -1;
+            for (const [begin, end] of entry.intervals) {
+              if (curStart < 0) { curStart = begin; curEnd = end; }
+              else if (begin <= curEnd) { if (end > curEnd) curEnd = end; }
+              else { total += curEnd - curStart; curStart = begin; curEnd = end; }
+            }
+            if (curStart >= 0) total += curEnd - curStart;
+            entry.seconds = total / 1000;
+          }
+          return byUser;
+        }
+        function summarize(agg) {
+          let seconds = 0;
+          for (const entry of agg.values()) seconds += entry.seconds;
+          return { seconds: Math.round(seconds), users: agg.size };
+        }
+        const aggregates = {};
+        for (const key of Object.keys(ranges)) aggregates[key] = aggregate(ranges[key]);
+        const allIds = [...new Set(playtimeSessions.map(item => item.u))];
+        let users = [];
+        try { users = allIds.length ? await db.userRepository.getUsersByIds(allIds) : []; } catch { users = []; }
+        const names = new Map(users.map(row => [String(row.user_id), String(row.username || '')]));
+        const allAggregate = aggregates.all;
+        let rows = [...allAggregate.entries()].map(([userId, entry]) => ({
+          user_id: userId,
+          username: names.get(userId) || userId,
+          online: onlineSet.has(userId),
+          today: Math.round((aggregates.today.get(userId)?.seconds) || 0),
+          seven: Math.round((aggregates['7d'].get(userId)?.seconds) || 0),
+          thirty: Math.round((aggregates['30d'].get(userId)?.seconds) || 0),
+          all: Math.round(entry.seconds || 0),
+          seconds: Math.round(entry.seconds || 0),
+          sessions: entry.sessions,
+          last_start: entry.lastStart,
+        }));
+        if (search) rows = rows.filter(row => row.username.toLowerCase().includes(search) || row.user_id.toLowerCase().includes(search));
+        rows.sort((left, right) => right.all - left.all || right.last_start - left.last_start);
+        const total = rows.length;
+        const pages = Math.max(1, Math.ceil(total / pageSize));
+        const page = Math.min(requestedPage, pages);
+        const pageRows = rows.slice((page - 1) * pageSize, page * pageSize);
+        const earliest = playtimeSessions.reduce((min, item) => item.s < min ? item.s : min, Infinity);
+        const daily = [];
+        for (let offset = 13; offset >= 0; offset--) {
+          const dayStart = todayStart - offset * 86400000;
+          const dayEnd = dayStart + 86400000;
+          if (dayStart > now) continue;
+          const agg = aggregate(dayStart, Math.min(dayEnd, now));
+          let seconds = 0;
+          const events = [];
+          for (const entry of agg.values()) {
+            seconds += entry.seconds;
+            for (const [begin, end] of entry.intervals) { events.push([begin, 1]); events.push([end, -1]); }
+          }
+          events.sort((left, right) => left[0] - right[0] || left[1] - right[1]);
+          let peak = 0;
+          let active = 0;
+          for (const [, delta] of events) { active += delta; if (active > peak) peak = active; }
+          const date = new Date(dayStart + 8 * 3600 * 1000).toISOString().slice(0, 10);
+          daily.push({ date, label: date.slice(5), seconds: Math.round(seconds), users: agg.size, peak });
+        }
+        const hourlyStart = now - 7 * 86400000;
+        const hourlyBuckets = new Array(24).fill(0);
+        const bucketsByUser = new Map();
+        for (const item of playtimeSessions) {
+          const start = Math.max(item.s, hourlyStart);
+          const end = Math.min(item.e == null ? now : item.e, now);
+          if (end <= start) continue;
+          let list = bucketsByUser.get(item.u);
+          if (!list) { list = []; bucketsByUser.set(item.u, list); }
+          list.push([start, end]);
+        }
+        for (const list of bucketsByUser.values()) {
+          list.sort((left, right) => left[0] - right[0]);
+          const merged = [];
+          let curStart = -1, curEnd = -1;
+          for (const [begin, end] of list) {
+            if (curStart < 0) { curStart = begin; curEnd = end; }
+            else if (begin <= curEnd) { if (end > curEnd) curEnd = end; }
+            else { merged.push([curStart, curEnd]); curStart = begin; curEnd = end; }
+          }
+          if (curStart >= 0) merged.push([curStart, curEnd]);
+          for (const [begin, end] of merged) {
+            let cursor = begin;
+            while (cursor < end) {
+              const bj = cursor + 8 * 3600 * 1000;
+              const hour = Math.floor((bj % 86400000) / 3600000);
+              const nextBoundary = (Math.floor(bj / 3600000) + 1) * 3600000 - 8 * 3600 * 1000;
+              const sliceEnd = Math.min(end, nextBoundary);
+              hourlyBuckets[hour] += (sliceEnd - cursor) / 1000;
+              cursor = sliceEnd;
+            }
+          }
+        }
+        const hourly = hourlyBuckets.map((seconds, hour) => ({ hour, label: String(hour).padStart(2, '0'), seconds: Math.round(seconds) }));
+        return {
+          search: rawSearch, page, pages, total, pageSize,
+          currentOnline: onlineIds.length,
+          backfillRunning: playtimeBackfillRunning,
+          backfillError: playtimeBackfillError || '',
+          backfilled: playtimeBackfilled,
+          coverageStart: Number.isFinite(earliest) ? earliest : 0,
+          cards: {
+            today: summarize(aggregates.today), '7d': summarize(aggregates['7d']),
+            '30d': summarize(aggregates['30d']), all: summarize(aggregates.all),
+          },
+          daily, hourly, rows: pageRows,
+          source: 'admin-bridge 监听 onPlayerConnect / onPlayerDisconnect 官方插件事件',
+        };
       },
       'currency-read': async b => db.currencyRepository.getCurrency(await userExists(uid(b))),
       currency: async b => {
@@ -844,6 +1181,7 @@ module.exports = {
         return res.status(400).json({ ok: false, error: error.message || 'operation_failed' });
       }
     });
+    if (!playtimeBackfilled) { void playtimeBackfill(); }
     api.logger.info('SkyLine admin-bridge v2.4.0 ready; admin state API');
   },
 };

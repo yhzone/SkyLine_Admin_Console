@@ -1,0 +1,8 @@
+feat: release 2.18.0Preview with XYSky rc15 compatibility
+
+- update README and changelog for XYSky v1.1.5-rc15 / client 0.35.6.0.1.6
+- add online duration, average metrics, line charts and online player trends
+- add QWD allocation policy controls for automatic, main-server and sub-server allocation
+- support player migration when switching QWD server scope
+- keep friend soft-delete compatibility through the official friendshipRepository
+- document QWD Bearer API Token compatibility and release validation

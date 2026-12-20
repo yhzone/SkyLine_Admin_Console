@@ -17,8 +17,10 @@ async function sessionUser(api, req, body) {
 }
 
 module.exports = {
-  name: 'friend-soft-delete', version: '1.1.0',
+  name: 'friend-soft-delete', version: '1.3.0',
   init(api) {
+    // XYSky rc13 does not register this client endpoint; keep the compatibility
+    // handler and delegate relationship mutations to the official repository.
     api.route('POST /service/relationship/api/v1/set_friend_soft_delete', async (req, res) => {
       try {
         const body = req.body || {};
@@ -42,6 +44,6 @@ module.exports = {
       }
     });
 
-    api.logger.info('friend-soft-delete v1.1.0: bidirectional soft delete via official friendshipRepository');
+    api.logger.info('friend-soft-delete v1.3.0: client soft delete via official friendshipRepository');
   },
 };

@@ -1,38 +1,41 @@
 # SkyLine Admin Console
 
-面向 XYSky 兼容服务端的独立运营后台与官方 API 桥接层。
-适配xysky v1.1.5-rc12版本
+SkyLine Admin Console 是面向 XYSky 兼容服务端的独立运营后台与官方 API 桥接层。
 
-管理后台不直接暴露 XYSky 账号服务，也不直接写主库：浏览器只访问 Flask 后台，后台通过本机 `admin-bridge` 插件调用官方 Repository、staticData、dailyQuest、eventEngine 与 WebSocket API，敏感写入会记录审计。
+> **当前发布：`2.18.0Preview`**
+> **适配服务端：XYSky `v1.1.5-rc15`**
+> **同步客户端版本：`0.35.6.0.1.6`**
 
-- 当前版本：`2.16.0`
-- 技术栈：Python 3.12、Flask 3、Gunicorn、SQLite
-- 桥接插件：`admin-bridge` v2.4.0（XYSky 插件 API 1.1.x，Node.js 22）
-- 许可：AGPL-3.0
+管理后台不直接暴露 XYSky 账号服务，也不直接写入 XYSky 主数据库。浏览器只访问 Flask 管理后台；后台通过本机 `admin-bridge` 插件调用官方 Repository、`staticData`、`dailyQuest`、`eventEngine` 与 WebSocket API。敏感写入会记录审计。
+
+## 项目定位
+
+SkyLine Admin Console 为自建 XYSky 服务提供玩家运营、内容审核、活动管理、服务器监控和官方 API 操作入口。项目独立于 thatgamecompany，适用于拥有合法授权的私服或测试环境。
+
 - 上游项目：https://github.com/Thexiaoyuqaq/that-sky-xysky-public
+- 当前版本：`2.18.0Preview`
+- 适配版本：XYSky `v1.1.5-rc15`
+- 同步客户端：`0.35.6.0.1.6`
+- 技术栈：Python 3.12、Flask 3、Gunicorn、SQLite、Node.js 22
+- 桥接插件：`admin-bridge` v2.4.0
+- XYSky 插件 API：1.1.x
+- 许可证：AGPL-3.0
 
-> **免责声明**
->
-> 本项目是独立的私服运营工具，与 thatgamecompany 无关联、未获其背书或赞助。Sky: Children of the Light 是 thatgamecompany 的商标。
->
-> 请仅在拥有合法授权的环境中部署和使用。运营者需自行确保服务部署、数据处理、内容审核和玩家管理符合所在地法律法规及游戏服务条款。
->
-> 本项目使用 AGPL-3.0。将修改后的版本作为网络服务运行时，需要向该服务的用户提供对应源代码。
+## 免责声明
 
----
+本项目是独立的私服运营工具，与 thatgamecompany 无关联、未获其背书或赞助。Sky: Children of the Light 是 thatgamecompany 的商标。
 
-## 界面
+请仅在拥有合法授权的环境中部署和使用。运营者需自行确保服务部署、数据处理、内容审核和玩家管理符合所在地法律法规及游戏服务条款。
 
-- 基于 Apple HIG 的设计系统：系统字体栈、语义色令牌、8pt 栅格，深浅色随系统切换。
-- 毛玻璃侧边栏与顶栏、胶囊分段标签、粘性表头与斑马纹表格、行式审核队列。
-- 桌面、平板与手机统一：移动端抽屉导航、44px 触控目标、宽表横向滚动。
-- 侧栏图标、面包屑与页面标题各自只出现一次，顶栏显示「总览 › 所属分组」。
+本项目使用 AGPL-3.0。将修改后的版本作为网络服务运行时，需要向该服务的用户提供对应源代码。
 
-## 功能
+## 主要功能
 
 ### 玩家与资源
 
-- 玩家搜索、资料、在线状态、好友关系
+- 玩家搜索、玩家资料、在线状态、在线时长、好友关系
+- 在线时长统计：今日、近 7 天、近 30 天、累计在线时长
+- 在线时长趋势图、在线人数趋势图、时段分布图与人均在线时长
 - 货币、物品、Buff、消耗品、光翼、收集品与进度编辑
 - 外观、身高体型、存档写入（走官方 Repository）
 - 染料发放：按颜色字段发放染料、全服清零，支持 WebSocket 实时到账
@@ -43,8 +46,9 @@
 - 每日任务阵容与完成率看板，一键重新生成
 - 任务进度查询，按玩家重置或清理
 - 季节排期：结构化编辑 `season.yaml`，保存后热重载并校验，失败回滚
-- 活动日程与预览，按北京时间查看生效、即将开始与已结束
+- 活动日程与预览，按北京时间查看生效、即将开始与已结束活动
 - 季节返场投票：玩家按游戏 ID 每日一票，后台按日统计并可一键排到次日 24 小时
+- 静态数据白名单读写，写入前校验 revision 指纹
 
 ### 社交与审核
 
@@ -55,6 +59,9 @@
 - 行为审核：玩家近 7 天可观测异常行为，自动分级进入队列
 - 违规 / 处罚：处罚统计、封禁名单、警告与解除
 - 禁言管理：单人禁言/解禁、全服禁言开关与聊天归档查询
+- 海象预警：辱骂统计、逐条提醒邮件、阈值禁言、递增处罚、断句检测与预警记录
+- 聊天归档独立权限：`chat_archive` 可单独分配给子账号
+- 子账号隐私脱敏：违规用户在举报、消息审核、行为审核和封禁申请中按角色隐藏 UUID 与敏感文本
 
 ### 消息与运维
 
@@ -63,20 +70,37 @@
 - 在线聊天公告：以「【管理员】」前缀逐人在线投递，支持预览确认与发送记录
 - 服务监控、趋势报表、节点管理
 - 跨服务器状态：总览、节点管理、服务监控按 UDP 服务器聚合节点、房间与玩家
-- 异常历史：只读查看账号服务退出记录、致命日志与重启就绪
+- QWD 分配策略：默认自动、仅主服务器 UDP 房间、仅子服务器 UDP 房间
+- QWD 单服务器切换：将其他服务器在线玩家迁移至目标服务器房间
+- 异常历史：只读查看账号服务退出记录、致命日志与重启就绪时间
 - 影院管理：主厅大屏片单与播放列表、上传转码/链接片源、官方影片中文名、恢复官方片库
 - 新玩家初始化：AP25 彩染季自动补齐与存量玩家批量补齐
 - 插件状态与官方操作面板
 - 子账号管理：按模块分配权限，服务端逐请求强制校验
 
-### 插件与自动化
+## XYSky rc15 适配
 
-- 表情满级（`new-player-emotes` 2.0.0）：按官方 `staticData` 的表情目录补齐基础表情与全部等级解锁；存量玩家一次全量，新号上线自动补齐。
-- 禁言拦截（`chat-mute` 1.1.0）：单人禁言与全服禁言，取消发言并只向本人回发提示。
-- 新玩家初始化（`new-player-cairan` 2.1.0）：AP25 彩染季自动补齐与存量补齐；默认停用，需在插件中配置上线时间与模式。
-- 在线聊天公告（`online-notice` 1.0.0）：本机控制面逐人在线投递管理员公告。
-- 好友软删除（`friend-soft-delete` 1.1.0）：接管官方未实现的 `set_friend_soft_delete` 路由，双向软删除/恢复好友。
-- 赛季结束提示（`deploy/motd-proxy`）：代理层过滤上游重复下发的赛季结算列表，避免每次进入遇境重复弹窗。
+SkyLine Admin Console `2.18.0Preview` 适配 XYSky `v1.1.5-rc15`，同步客户端 `0.35.6.0.1.6`。
+
+本版本重点处理以下兼容内容：
+
+- XYSky rc15 官方发布说明：同步客户端 `0.35.6.0.1.6`
+- rc15 调整 UDP 配置，QWD allocator 支持 API Token
+- XYSky `config/module.yml` 的 `udp.apiToken` 与 QWD HTTP API Token 配置相匹配
+- QWD `/allocate` 请求使用 `Authorization: Bearer <token>`
+- 好友关注相关官方接口交由 rc15 原生处理，包括 `check_follow`、`get_all_followed_creators`、`get_followed_creators_count`、`get_friend_statue` 与 `set_follow_name`
+- rc15 仍未提供客户端 `set_friend_soft_delete` 原生处理器，因此 `friend-soft-delete` 1.3.0 继续作为兼容插件存在
+- 好友软删除兼容插件校验会话后，调用官方 `friendshipRepository` 双向软删除或恢复好友，不绕过 Repository 直接写数据库
+- 染料锻造由 rc13 之后的 XYSky 原生机制处理，后台保留只读说明入口，避免重复扣除或重复发放
+
+## 插件与自动化
+
+- 表情满级（`new-player-emotes` 2.0.0）：按官方 `staticData` 表情目录补齐基础表情与全部等级解锁；存量玩家一次全量，新号上线自动补齐
+- 禁言拦截（`chat-mute` 1.1.0）：单人禁言与全服禁言，取消发言并只向本人回发提示
+- 新玩家初始化（`new-player-cairan` 2.1.0）：AP25 彩染季自动补齐与存量补齐；默认停用，需配置上线时间与模式
+- 在线聊天公告（`online-notice` 1.0.0）：本机控制面逐人在线投递管理员公告
+- 好友软删除（`friend-soft-delete` 1.3.0）：兼容 XYSky rc15 未实现的 `set_friend_soft_delete`，通过官方 `friendshipRepository` 双向软删除/恢复好友
+- 赛季结束提示（`deploy/motd-proxy`）：代理层过滤上游重复下发的赛季结算列表，避免每次进入遇境重复弹窗
 
 ### 行为审核
 
@@ -93,6 +117,54 @@
 风险分累计后分级：≥50 P0、≥25 P1、≥12 P2，进入待审核队列；被举报每次额外计 12 分。
 
 > 服务端看不到移动、飞行、加速等客户端行为，行为库记录的是协议层可观测信号与人工标记，不等同于作弊结论。
+
+## 界面
+
+- 基于 Apple HIG 的设计系统：系统字体栈、语义色令牌、8pt 栅格，深浅色随系统切换
+- 毛玻璃侧边栏与顶栏、胶囊分段标签、粘性表头与斑马纹表格、行式审核队列
+- 桌面、平板与手机统一：移动端抽屉导航、44px 触控目标、宽表横向滚动
+- 侧栏图标、面包屑与页面标题各自只出现一次，顶栏显示「总览 › 所属分组」
+
+## 后台页面
+
+```text
+总览            实时状态、在线人数、趋势、服务器状态
+玩家中心        玩家搜索、资料、身高体型、在线状态、在线时长、货币、染料发放、账号绑定、物品、Buff
+任务与活动      每日任务、任务进度、季节排期、活动日程、活动预览、静态数据
+社交与审核      内容审核、举报处理、聊天归档、消息审核、行为审核、违规/处罚、好友关系、海象预警
+禁言管理        单人禁言/解禁、全服禁言、聊天归档查询
+消息中心        单人消息、全服邮件、消息状态、MOTD
+实时通知        单人 WebSocket、全服广播、在线聊天公告
+视频            影院管理
+官方插件        插件状态与官方操作
+新玩家初始化    AP25 彩染季自动补齐与存量补齐
+服务监控        systemd 服务、资源占用、日志
+异常历史        退出记录、致命日志与重启就绪
+节点管理        QWD 节点与玩家、跨服务器节点、QWD 分配策略
+趋势报表        玩家与货币趋势
+```
+
+## 桥接层
+
+请求格式：
+
+```http
+POST http://127.0.0.1:18080/plugin/admin-bridge/<action>
+Content-Type: application/json
+X-Admin-Bridge-Secret: <shared secret>
+X-Admin-Actor: <operator>
+```
+
+```bash
+curl -sS \
+  -H "X-Admin-Bridge-Secret: $ADMIN_BRIDGE_SECRET" \
+  -X POST \
+  http://127.0.0.1:18080/plugin/admin-bridge/health
+```
+
+动作清单见 [docs/api.md](docs/api.md)，安装与扩展方式见 [docs/bridge.md](docs/bridge.md)。
+
+写入动作会记录审计；批量操作单次最多 50 个玩家；静态文件写入需携带 revision 指纹。
 
 ## 仓库结构
 
@@ -123,7 +195,9 @@ Python 3.12
 Flask 3.1、Gunicorn 27
 SQLite 3
 Node.js 22（账号服务插件运行时）
-XYSky 账号服务插件 API 1.1.x
+XYSky v1.1.5-rc15
+XYSky 插件 API 1.1.x
+客户端 0.35.6.0.1.6
 ```
 
 ## 快速开始
@@ -183,7 +257,7 @@ sudo ./plugins/install.sh
 | `new-player-emotes.js` | 2.0.0 | 表情满级：基础表情与全部等级解锁，存量全量、新号自动 |
 | `new-player-cairan.js` | 2.1.0 | AP25 彩染季新玩家初始化（默认停用，需配置上线时间与模式） |
 | `online-notice.js` | 1.0.0 | 在线聊天公告本机控制面，逐人在线投递、离线不补发 |
-| `friend-soft-delete.js` | 1.1.0 | 好友软删除：接管 `set_friend_soft_delete` 路由，双向软删除/恢复 |
+| `friend-soft-delete.js` | 1.3.0 | 兼容 XYSky rc15 未实现的 `set_friend_soft_delete`，通过官方 `friendshipRepository` 双向软删除/恢复 |
 | `collectible-level-12.js` | 1.0.0 | 一次性维护：收集品等级修正 |
 | `wax-yield.js` | 4.0.0 | 烛火倍率结算 |
 | `motd-manager.js` | 1.0.0 | MOTD 文件管理 |
@@ -203,45 +277,6 @@ UPSTREAM_PORT=18080 LISTEN_PORT=80 LEGACY_LISTEN_PORT=25565 \
 - 如需去掉过滤，恢复为直通转发即可；代理本身不写数据库、不改客户端。
 - 修改后重启代理进程即可生效，账号服务无需重启。
 
-## 后台页面
-
-```text
-总览            实时状态、在线人数、趋势、服务器状态
-玩家中心        玩家搜索、资料、身高体型、在线状态、货币、染料发放、账号绑定、物品、Buff
-任务与活动      每日任务、任务进度、季节排期、活动日程、活动预览、静态数据
-社交与审核      内容审核、举报处理、聊天归档、消息审核、行为审核、违规/处罚、好友关系
-禁言管理        单人禁言/解禁、全服禁言、聊天归档查询
-消息中心        单人消息、全服邮件、消息状态、MOTD
-实时通知        单人 WebSocket、全服广播、在线聊天公告
-视频            影院管理
-官方插件        插件状态与官方操作
-新玩家初始化    AP25 彩染季自动补齐与存量补齐
-服务监控        systemd 服务、资源占用、日志
-异常历史        退出记录、致命日志与重启就绪
-节点管理        QWD 节点与玩家、跨服务器节点
-趋势报表        玩家与货币趋势
-```
-
-## 桥接层
-
-请求格式：
-
-```http
-POST http://127.0.0.1:18080/plugin/admin-bridge/<action>
-Content-Type: application/json
-X-Admin-Bridge-Secret: <shared secret>
-X-Admin-Actor: <operator>
-```
-
-```bash
-curl -sS -H "X-Admin-Bridge-Secret: $ADMIN_BRIDGE_SECRET" \
-  -X POST http://127.0.0.1:18080/plugin/admin-bridge/health
-```
-
-动作清单见 [docs/api.md](docs/api.md)，安装与扩展方式见 [docs/bridge.md](docs/bridge.md)。
-
-写入动作会记录审计；批量操作单次最多 50 个玩家；静态文件写入需携带 revision 指纹。
-
 ## 安全模型
 
 - 管理后台仅通过本机回环 `127.0.0.1:18080` 调用桥接，不暴露公网
@@ -249,18 +284,22 @@ curl -sS -H "X-Admin-Bridge-Secret: $ADMIN_BRIDGE_SECRET" \
 - 数据库只读连接用于查询，业务写入优先走官方 API
 - 仓库不包含玩家数据、数据库、日志、TLS 私钥与生产凭据
 - 桥接密钥文件权限 640，属主 root、属组账号服务运行组
+- QWD 房间分配接口使用独立 Bearer API Token
+- 生产配置中的 API Token、桥接密钥和管理员密码不得提交到仓库
 
 ## 运维
 
 ```bash
-systemctl status sky-xysky xysky-admin
+systemctl status sky-xysky xysky-admin xysky-qwd
 journalctl -u sky-xysky -n 100 --no-pager
 journalctl -u xysky-admin -n 100 --no-pager
+journalctl -u xysky-qwd -n 100 --no-pager
 ```
 
 - 数据库维护：`scripts/db_maintenance.py`
 - 备份与恢复：`deploy/xysky-db-backup.service`
 - 升级：替换插件与后台文件 → `systemctl restart sky-xysky xysky-admin` → `health` 校验
+- XYSky 升级：先备份二进制、配置、插件、数据库与 QWD 配置，再替换官方发行包，校验迁移日志、插件加载和 QWD 分配
 - 回滚：恢复上一版插件与后台文件后重启；季节配置有备份文件可回退
 
 ## 故障排查
@@ -271,6 +310,9 @@ journalctl -u xysky-admin -n 100 --no-pager
 | 插件动作报「文件不在白名单」 | `admin-bridge.js` 的静态文件白名单 |
 | 页面样式未更新 | 模板中的 `style.css` 版本号是否随发布更新 |
 | 重复赛季提示 | `deploy/motd-proxy` 是否运行、过滤规则是否生效 |
+| QWD 分配返回 401 | XYSky `module.yml` 的 `udp.apiToken` 是否与 QWD `http.api_token` 完全一致 |
+| 升级后房间分配超时 | 检查 QWD API Token、`udp.uri` 是否为 QWD `/allocate` 地址，以及 QWD WebSocket 节点是否健康 |
+| 好友软删除/恢复失败 | rc15 没有原生 `set_friend_soft_delete`，确认 `friend-soft-delete.js` 1.3.0 已加载 |
 
 ## 文档
 
@@ -280,6 +322,6 @@ journalctl -u xysky-admin -n 100 --no-pager
 - [华为登录](docs/huawei-login-zh.md) · [安卓客户端](docs/android-client-zh.md)
 - [更新日志](CHANGELOG.md)
 
-## 许可
+## 许可证
 
 AGPL-3.0，详见 [LICENSE](LICENSE)。
