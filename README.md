@@ -1,12 +1,41 @@
-# SkyLine Admin Console
+<div align="center">
+  <h1>SkyLine Admin Console</h1>
+  <p><strong>面向 XYSky 兼容服务端的独立运营后台与官方 API 桥接层</strong></p>
+  <p>
+    <a href="https://github.com/yhzone/SkyLine_Admin_Console/releases/tag/admin-console-v2.18.0Preview"><img src="https://img.shields.io/badge/Release-2.18.0Preview-276dba?style=flat-square" alt="Release 2.18.0Preview"></a>
+    <a href="https://github.com/Thexiaoyuqaq/that-sky-xysky-public/releases/tag/v1.1.5-rc15"><img src="https://img.shields.io/badge/XYSky-v1.1.5--rc15-16816c?style=flat-square" alt="XYSky v1.1.5-rc15"></a>
+    <a href="#xysky-rc15-适配"><img src="https://img.shields.io/badge/Client-0.35.6.0.1.6-8061a5?style=flat-square" alt="Client 0.35.6.0.1.6"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0-58636b?style=flat-square" alt="License AGPL-3.0"></a>
+  </p>
+  <p>
+    <a href="#主要功能">功能概览</a> ·
+    <a href="#快速开始">快速开始</a> ·
+    <a href="#xysky-rc15-适配">rc15 适配</a> ·
+    <a href="#插件">插件</a> ·
+    <a href="#安全模型">安全模型</a> ·
+    <a href="https://github.com/yhzone/SkyLine_Admin_Console/releases">更新日志</a>
+  </p>
+</div>
 
-SkyLine Admin Console 是面向 XYSky 兼容服务端的独立运营后台与官方 API 桥接层。
+---
 
-> **当前发布：`2.18.0Preview`**
-> **适配服务端：XYSky `v1.1.5-rc15`**
-> **同步客户端版本：`0.35.6.0.1.6`**
+| 当前版本 | 适配服务端 | 同步客户端 | 运行环境 |
+| :--- | :--- | :--- | :--- |
+| [`2.18.0Preview`](https://github.com/yhzone/SkyLine_Admin_Console/releases/tag/admin-console-v2.18.0Preview) | XYSky `v1.1.5-rc15` | `0.35.6.0.1.6` | Python 3.12 · Node.js 22 |
 
 管理后台不直接暴露 XYSky 账号服务，也不直接写入 XYSky 主数据库。浏览器只访问 Flask 管理后台；后台通过本机 `admin-bridge` 插件调用官方 Repository、`staticData`、`dailyQuest`、`eventEngine` 与 WebSocket API。敏感写入会记录审计。
+
+> **预览版本**：`2.18.0Preview` 已发布为 GitHub Prerelease，不会显示在正式版的 Latest 入口。版本变更与升级注意事项请查看 [2.18.0Preview Release](https://github.com/yhzone/SkyLine_Admin_Console/releases/tag/admin-console-v2.18.0Preview)。历史记录保留在 [CHANGELOG.md](CHANGELOG.md)。
+
+## 目录
+
+- [项目定位](#项目定位) · [免责声明](#免责声明) · [主要功能](#主要功能)
+- [XYSky rc15 适配](#xysky-rc15-适配) · [插件与自动化](#插件与自动化) · [后台页面](#后台页面)
+- [环境条件](#环境条件) · [快速开始](#快速开始) · [运行时数据目录](#运行时数据目录)
+- [桥接层](#桥接层) · [插件](#插件) · [MOTD 代理](#motd-代理)
+- [安全模型](#安全模型) · [运维](#运维) · [故障排查](#故障排查) · [文档](#文档)
+
+---
 
 ## 项目定位
 
@@ -30,6 +59,10 @@ SkyLine Admin Console 为自建 XYSky 服务提供玩家运营、内容审核、
 本项目使用 AGPL-3.0。将修改后的版本作为网络服务运行时，需要向该服务的用户提供对应源代码。
 
 ## 主要功能
+
+| 玩家运营 | 任务与活动 | 社交与审核 | 服务运维 |
+| :--- | :--- | :--- | :--- |
+| 玩家资料、在线时长、货币与物品 | 每日任务、季节排期、活动预览 | 聊天归档、举报处理、海象预警 | QWD 节点、影院管理、监控与公告 |
 
 ### 玩家与资源
 
